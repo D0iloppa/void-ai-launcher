@@ -209,6 +209,7 @@ function getHelpText() {
     '  void notify --send --to <alias> --subject <subject> --content <content>',
     '  void notify-worker',
     '  void daemon <start|stop|status|restart>',
+    '  void mcp <list|sync [--apply]>',
     '  void <tool> [args...] [--anon]',
     '',
     'Configured tools:',
@@ -364,6 +365,10 @@ async function handleArgs(argv) {
     }
     case 'daemon': {
       await handleDaemonCli(rest);
+      return;
+    }
+    case 'mcp': {
+      await handleMcpCli(rest);
       return;
     }
     case 'update': {
@@ -596,6 +601,51 @@ function printDaemonStatus(voidDaemon) {
       lines.forEach(l => console.log(l));
     }
   } catch {}
+}
+
+// `void mcp` — 공유 MCP 정의(storageDir()/mcp-shared.json) 관리.
+// omni 프로파일은 런치 시 자동 주입되므로 sync 대상이 아니다(lib/void-persistent/omniMcp.js).
+// 여기서 다루는 건 사용자가 직접 `claude` 를 띄우는 일반 프로파일의 .claude.json 뿐이다.
+async function handleMcpCli(rest) {
+  const sync = require('./lib/sharedMcpSync');
+  const sub = rest[0];
+
+  if (sub === 'list') {
+    const shared = sync.readSharedMcpServers();
+    const names = Object.keys(shared);
+    console.log(`공유 MCP 정의: ${sync.sharedMcpPath()}`);
+    if (!names.length) { console.log('  (등록된 서버 없음)'); return; }
+    for (const n of names) {
+      const s = shared[n];
+      console.log(`  ${n}  —  ${s.command} ${(s.args || []).join(' ')}`);
+    }
+    return;
+  }
+
+  if (sub === 'sync') {
+    const apply = rest.includes('--apply');
+    const { shared, plans } = sync.planAll();
+    const names = Object.keys(shared);
+    if (!names.length) { console.log('공유 MCP 정의가 비어 있다 — 할 일 없음.'); return; }
+    console.log(`공유 서버 ${names.length}종: ${names.join(', ')}\n`);
+    let touched = 0;
+    for (const p of plans) {
+      if (p.skip) { console.log(`  (건너뜀) ${p.dir} — ${p.reason}`); continue; }
+      if (!p.changed) { console.log(`  (최신)   ${p.dir}`); continue; }
+      touched++;
+      const what = [p.added.length ? `추가 ${p.added.join(',')}` : null,
+                    p.updated.length ? `갱신 ${p.updated.join(',')}` : null].filter(Boolean).join(' / ');
+      console.log(`  ${apply ? '반영' : '(dry)'} ${p.dir} — ${what}`);
+      if (apply) sync.applyPlan(p, shared);
+    }
+    console.log(`\n대상 ${touched}개.` + (apply ? ' 원본은 .claude.json.bak-<시각> 으로 백업했다.'
+                                                : ' dry-run 이었다. 실제로 반영하려면 --apply 를 붙여라.'));
+    return;
+  }
+
+  console.log('usage:');
+  console.log('  void mcp list              공유 MCP 정의 목록');
+  console.log('  void mcp sync [--apply]    일반 claude 프로파일에 병합 (기본 dry-run)');
 }
 
 async function handleDaemonCli(rest) {
