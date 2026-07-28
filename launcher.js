@@ -2526,18 +2526,28 @@ async function void_init() {
   } catch {}
 }
 
-main().catch(err => {
-  try {
-    const { storageDir } = require('./lib/storage');
-    const logPath = path.join(storageDir(), 'error.log');
-    fs.appendFileSync(logPath, `[${new Date().toISOString()}] fatal: ${err.stack || err}\n`, { mode: 0o600 });
-    process.stderr.write(c.warn + err.message + c.RESET + '\n');
-    process.stderr.write(c.muted2 + '  에러 로그: ' + logPath + c.RESET + '\n');
-  } catch {
-    process.stderr.write(c.warn + err.message + c.RESET + '\n');
-  }
-  process.exit(1);
-});
+// main() 이 정상적으로 끝나도 Node 가 자연스럽게 종료된다는 보장이 없다 — 홈 메뉴/래퍼가
+// 여러 차례 raw mode 를 켰다 끄는 동안 process.stdin 은 flowing 상태로 남고(리스너 제거는
+// stream 을 다시 pause 시키지 않음), 어떤 경로도 그걸 명시적으로 pause 하지 않는다. 그 결과
+// stdin 의 ref'd TTY 핸들이 이벤트 루프를 계속 붙잡아, "종료(x)"를 선택해도 프로세스가 끝나지
+// 않고 호스트 셸로 복귀하지 못하는 채로 매달린다(macOS 에서 재현/확인됨). 다른 모든 종료
+// 경로(Ctrl+C 등)가 이미 process.exit() 을 명시적으로 호출하는 것과 동일하게, 여기서도
+// main() 이 성공적으로 끝난 뒤 명시적으로 종료한다 — 개별 cleanup 코드마다 stdin pause 를
+// 추가하는 것보다 이 한 지점에서 보장하는 편이 안전하다.
+main()
+  .then(() => process.exit(process.exitCode || 0))
+  .catch(err => {
+    try {
+      const { storageDir } = require('./lib/storage');
+      const logPath = path.join(storageDir(), 'error.log');
+      fs.appendFileSync(logPath, `[${new Date().toISOString()}] fatal: ${err.stack || err}\n`, { mode: 0o600 });
+      process.stderr.write(c.warn + err.message + c.RESET + '\n');
+      process.stderr.write(c.muted2 + '  에러 로그: ' + logPath + c.RESET + '\n');
+    } catch {
+      process.stderr.write(c.warn + err.message + c.RESET + '\n');
+    }
+    process.exit(1);
+  });
 
 // void_init() is fire-and-forget and must not delay the home screen's first
 // paint. ui.homeMenu()'s first real render is NOT synchronous inside main() —
