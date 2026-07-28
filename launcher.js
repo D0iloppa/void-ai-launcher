@@ -530,8 +530,23 @@ async function runDaemonForeground(voidDaemon) {
   process.on('SIGTERM', requestStop);
   process.on('SIGINT', requestStop);
 
-  console.error(`[voidemon] 시작됨 pid=${process.pid} pollMs=${voidDaemon.pollMsFromEnv()}`);
-  await voidDaemon.runLoop({ shouldStop: () => stopRequested });
+  const dobisBridge = require('./lib/voidTelegramBridge');
+  console.error(
+    `[voidemon] 시작됨 pid=${process.pid} pollMs=${voidDaemon.pollMsFromEnv()} `
+    + `dobisBridgePollMs=${dobisBridge.pollMsFromEnv()}`,
+  );
+  // 두 독립 루프를 같은 프로세스에서 동시에 돈다 — voidNotify(발신, 60초)와 voidTelegramBridge
+  // (텔레그램 수신→DOBIS oneshot, 더 짧은 주기)는 서로 다른 워커라 voidDaemon.runLoop 를
+  // 각자의 pollMs/workerFn 으로 재사용한다(voidDaemon.js 자체는 수정하지 않음 — runLoop 는
+  // 원래부터 driver-agnostic).
+  await Promise.all([
+    voidDaemon.runLoop({ shouldStop: () => stopRequested }),
+    voidDaemon.runLoop({
+      shouldStop: () => stopRequested,
+      pollMs: dobisBridge.pollMsFromEnv(),
+      workerFn: () => dobisBridge.pollOnce(),
+    }),
+  ]);
   voidDaemon.releaseSingleton();
   console.error('[voidemon] 정상 종료');
   process.exit(0);
