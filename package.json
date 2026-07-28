@@ -42,5 +42,8 @@
     "node-pty": "*",
     "openai": "^6.45.0",
     "zod": "^3.25.0 || ^4.0.0"
+  },
+  "overrides": {
+    "better-sqlite3": "^13.0.1"
   }
 }
