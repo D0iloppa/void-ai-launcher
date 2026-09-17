@@ -175,9 +175,15 @@ effort 어휘는 다음 **정렬된 전역 스케일** 하나로 고정한다(�
 none < minimal < low < medium < high < xhigh < max
 ```
 
-`clampEffort(requested, efforts)`는 **아래쪽으로 자른다**: `efforts` 중 요청 랭크보다 크지 않은
-가장 높은 값. 그런 값이 없으면(예: 모델이 `low` 이상만 지원하는데 `minimal`이 요청됐을 때)
-`entry.defaultEffort`. 이 방향인 이유는 Claude Code가 제시하는 effort 선택지가 실제 모델이 아니라
+`clampEffort(requested, efforts)`는 **범위 안으로 자른다**: `efforts` 중 요청 랭크보다 크지 않은
+가장 높은 값. 그런 값이 없으면 — 즉 요청이 모델의 최저 지원값보다도 낮으면(예: 모델이 `low`
+이상만 지원하는데 `minimal`이 요청됐을 때) — **`efforts` 중 가장 낮은 값**으로 클램프한다.
+`entry.defaultEffort`가 아니다: `defaultEffort`는 값이 아예 없거나 전역 스케일에도 없는 값일
+때만 쓰는 폴백이고, 여기서는 요청이 이미 유효한 effort 값이므로 그 폴백 조건에 해당하지 않는다.
+effort는 토큰/비용/지연에 매핑되므로 "적게" 요청한 것이 조용히 "많이"로 바뀌면 안 된다 —
+`defaultEffort`가 모델의 최저 지원값보다 높을 수 있고(그건 "의견 없음" 기본값이지 하한이 아니다),
+그 경우 최저값 대신 `defaultEffort`로 떨어뜨리면 명시적으로 더 낮게 요청한 값을 오히려 올리는
+꼴이 된다. 이 방향인 이유는 Claude Code가 제시하는 effort 선택지가 실제 모델이 아니라
 `behavesAs` 모델을 기준으로 만들어지기 때문이다 — 실제 모델에 없는 단계가 요청으로 들어오는 것은
 정상 상황이며, 올려 잡으면 과금/지연이 사용자 의도를 넘고 내려 잡으면 안전하게 degrade한다.
 
@@ -613,9 +619,9 @@ bootstrap 응답 패치는 **조금이라도 예상과 다르면 무조건 원�
 6. `[1m]` 접미사, alias, colon effort form, `<adapterId>/` 접두사, 그리고 이들의 조합
    (`codex/fake-1:high[1m]`)이 모두 같은 엔트리로 resolve되고 `requested`에는 원본 문자열이
    대소문자·접미사까지 그대로 보존된다.
-7. `effortFromBody` 우선순위와 `clampEffort`의 단위 테스트. 특히 **아래쪽 clamp**:
+7. `effortFromBody` 우선순위와 `clampEffort`의 단위 테스트. 특히 **범위 안으로의 clamp**:
    지원 목록에 없는 상위 effort는 가장 높은 지원 값으로 내려가고, 지원 목록 최저값보다 낮은
-   effort는 `defaultEffort`로 떨어진다.
+   effort는 (`defaultEffort`가 아니라) **지원 목록 중 가장 낮은 값**으로 떨어진다.
 7b. `fake-model-1-high`(하이픈 형태)는 resolve되지 **않는다** — 거부한 spelling의 회귀 방지.
 
 **C. 시리얼라이저 골든 테스트 (IR 결정의 핵심 검증)**

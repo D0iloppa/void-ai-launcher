@@ -34,50 +34,99 @@ test('isInterceptedHost: true only for hosts in the configured set', () => {
   assert.equal(modelProxy.isInterceptedHost('api.anthropic.com', modelProxy.DEFAULT_HOSTS), true);
 });
 
-// ── decodeForInspection / extractModel ──────────────────────────────────────────────────
+// ── decodeRequestBody / extractModel ─────────────────────────────────────────────────────
+// decodeRequestBody is the Phase 2 rename of decodeForInspection: it's no longer inspection
+// only, routing decisions depend on its parsed output, so it returns a shared body context
+// { raw, text, json, encoding, readable } instead of a bare string.
 
-test('decodeForInspection: identity passthrough decodes as plain utf8', () => {
+test('decodeRequestBody: identity passthrough decodes as plain utf8 and parses JSON', () => {
   const body = Buffer.from(JSON.stringify({ model: 'claude-x' }), 'utf8');
-  const decoded = modelProxy.decodeForInspection(body, 'identity', () => {});
-  assert.equal(modelProxy.extractModel(decoded), 'claude-x');
+  const ctx = modelProxy.decodeRequestBody(body, 'identity', () => {});
+  assert.equal(ctx.readable, true);
+  assert.equal(ctx.json.model, 'claude-x');
 });
 
-test('decodeForInspection: no content-encoding header defaults to identity', () => {
+test('decodeRequestBody: no content-encoding header defaults to identity', () => {
   const body = Buffer.from(JSON.stringify({ model: 'claude-y' }), 'utf8');
-  const decoded = modelProxy.decodeForInspection(body, undefined, () => {});
-  assert.equal(modelProxy.extractModel(decoded), 'claude-y');
+  const ctx = modelProxy.decodeRequestBody(body, undefined, () => {});
+  assert.equal(ctx.readable, true);
+  assert.equal(ctx.json.model, 'claude-y');
 });
 
-test('decodeForInspection: synthetic gzip body decodes and yields the model field', () => {
+test('decodeRequestBody: synthetic gzip body decodes and yields the model field', () => {
   // Real Claude Code traffic observed in Phase 0 was always identity-encoded — gzip was never
   // exercised by live traffic, so this synthetic body is the only thing proving the path works.
   const raw = JSON.stringify({ model: 'claude-gzip-test', messages: [] });
   const gzipped = zlib.gzipSync(Buffer.from(raw, 'utf8'));
-  const decoded = modelProxy.decodeForInspection(gzipped, 'gzip', () => {});
-  assert.equal(modelProxy.extractModel(decoded), 'claude-gzip-test');
+  const ctx = modelProxy.decodeRequestBody(gzipped, 'gzip', () => {});
+  assert.equal(ctx.readable, true);
+  assert.equal(ctx.json.model, 'claude-gzip-test');
 });
 
-test('decodeForInspection: synthetic deflate body decodes and yields the model field', () => {
+test('decodeRequestBody: x-gzip is accepted as an alias for gzip', () => {
+  const raw = JSON.stringify({ model: 'claude-xgzip-test' });
+  const gzipped = zlib.gzipSync(Buffer.from(raw, 'utf8'));
+  const ctx = modelProxy.decodeRequestBody(gzipped, 'x-gzip', () => {});
+  assert.equal(ctx.readable, true);
+  assert.equal(ctx.json.model, 'claude-xgzip-test');
+});
+
+test('decodeRequestBody: synthetic deflate (zlib-wrapped) body decodes and yields the model field', () => {
   const raw = JSON.stringify({ model: 'claude-deflate-test' });
   const deflated = zlib.deflateSync(Buffer.from(raw, 'utf8'));
-  const decoded = modelProxy.decodeForInspection(deflated, 'deflate', () => {});
-  assert.equal(modelProxy.extractModel(decoded), 'claude-deflate-test');
+  const ctx = modelProxy.decodeRequestBody(deflated, 'deflate', () => {});
+  assert.equal(ctx.readable, true);
+  assert.equal(ctx.json.model, 'claude-deflate-test');
 });
 
-test('decodeForInspection: an undecodable gzip-labeled body returns null and logs a warning, without throwing', () => {
+test('decodeRequestBody: raw deflate (no zlib wrapper) falls back to inflateRawSync', () => {
+  // Some real-world senders emit raw DEFLATE (RFC1951) under the `deflate` label instead of
+  // the zlib-wrapped format (RFC1950) that inflateSync expects — this is the fallback §12
+  // item 4 calls for.
+  const raw = JSON.stringify({ model: 'claude-raw-deflate-test' });
+  const rawDeflated = zlib.deflateRawSync(Buffer.from(raw, 'utf8'));
+  const ctx = modelProxy.decodeRequestBody(rawDeflated, 'deflate', () => {});
+  assert.equal(ctx.readable, true);
+  assert.equal(ctx.json.model, 'claude-raw-deflate-test');
+});
+
+test('decodeRequestBody: an undecodable gzip-labeled body is reported unreadable and logs a warning, without throwing', () => {
   const garbage = Buffer.from('not actually gzip data at all');
   const warnings = [];
-  const decoded = modelProxy.decodeForInspection(garbage, 'gzip', (...a) => warnings.push(a.join(' ')));
-  assert.equal(decoded, null);
+  const ctx = modelProxy.decodeRequestBody(garbage, 'gzip', (...a) => warnings.push(a.join(' ')));
+  assert.equal(ctx.readable, false);
+  assert.equal(ctx.text, null);
   assert.ok(warnings.some(w => /failed to decode/i.test(w)));
 });
 
-test('decodeForInspection: an unrecognized content-encoding returns null and logs a warning', () => {
+test('decodeRequestBody: an unrecognized content-encoding (brotli) is reported unreadable and logs a warning — not guessed at', () => {
   const body = Buffer.from('whatever');
   const warnings = [];
-  const decoded = modelProxy.decodeForInspection(body, 'br', (...a) => warnings.push(a.join(' ')));
-  assert.equal(decoded, null);
+  const ctx = modelProxy.decodeRequestBody(body, 'br', (...a) => warnings.push(a.join(' ')));
+  assert.equal(ctx.readable, false);
   assert.ok(warnings.some(w => /unrecognized content-encoding/i.test(w)));
+});
+
+test('decodeRequestBody: zstd is also treated as undecodable rather than guessed at', () => {
+  const body = Buffer.from('whatever');
+  const ctx = modelProxy.decodeRequestBody(body, 'zstd', () => {});
+  assert.equal(ctx.readable, false);
+});
+
+// ── isRoutablePath ───────────────────────────────────────────────────────────────────────
+
+test('isRoutablePath: matches only POST /v1/messages and POST /v1/messages/count_tokens', () => {
+  assert.equal(modelProxy.isRoutablePath('POST', '/v1/messages'), true);
+  assert.equal(modelProxy.isRoutablePath('POST', '/v1/messages/count_tokens'), true);
+  assert.equal(modelProxy.isRoutablePath('GET', '/v1/messages'), false);
+  assert.equal(modelProxy.isRoutablePath('POST', '/v1/models'), false);
+  assert.equal(modelProxy.isRoutablePath('POST', '/api/claude_cli/bootstrap'), false);
+});
+
+test('isRoutablePath: matches with a query string attached, comparing only the part before "?"', () => {
+  assert.equal(modelProxy.isRoutablePath('POST', '/v1/messages?beta=true'), true);
+  assert.equal(modelProxy.isRoutablePath('POST', '/v1/messages/count_tokens?x=1&y=2'), true);
+  assert.equal(modelProxy.isRoutablePath('POST', '/v1/models?x=1'), false);
 });
 
 test('extractModel: malformed JSON returns null rather than throwing', () => {
@@ -89,8 +138,18 @@ test('extractModel: valid JSON without a model field returns null', () => {
 });
 
 // ── makeEmbeddedServer: content-length is set explicitly, body forwarded byte-for-byte ──
+//
+// Byte-faithful passthrough is Phase 1's invariant, but Phase 2 documents one exception (§8 /
+// §12 item 7): a request whose body contains a proxy-issued thinking_state signature marker
+// (`vmp1:...`) gets that marker stripped even on the passthrough path, because Anthropic
+// rejects thinking blocks carrying our marker instead of its own signature. That stripping is
+// NOT implemented in this file — it's lib/modelProxyRoute.js's job (marker scan ahead of
+// forwardToAnthropic) — so every test below still asserts unconditional byte-for-byte
+// forwarding, which remains correct for the only case this file can produce: no marker present.
+// The restated invariant is "byte-faithful unless a vmp1: marker is present", and the marker
+// case belongs in test/modelProxyRoute.test.js, not here.
 
-test('embedded server: sets content-length explicitly from the buffered body (not deleted/chunked), forwards original bytes untouched', async () => {
+test('embedded server (no proxy-issued signature marker present — the only case this file handles): sets content-length explicitly from the buffered body (not deleted/chunked), forwards original bytes untouched', async () => {
   const rawBody = Buffer.from(JSON.stringify({ model: 'claude-content-length-test' }), 'utf8');
   let capturedOptions = null;
   let capturedEndArg = null;
@@ -184,6 +243,301 @@ test('embedded server: onRequest hook receives method/path/model/bodyBytes', asy
   assert.equal(seen[0].path, '/v1/messages');
   assert.equal(seen[0].model, 'claude-hook-test');
   assert.equal(seen[0].bodyBytes, rawBody.length);
+});
+
+// ── observation hooks are wrapped in try/catch (regression test) ───────────────────────────
+// This is a live bug, not a hypothetical: a throwing onRequest used to escape the
+// req.on('end') handler as an uncaught exception and kill the proxy process. §12 item 3.
+
+test('regression: a throwing onRequest does not take down the server, and the request still completes', async () => {
+  const rawBody = Buffer.from(JSON.stringify({ model: 'claude-crash-test' }), 'utf8');
+  const fakeHttpsRequestFn = (_options, resCallback) => {
+    const { EventEmitter } = require('events');
+    const fakeRes = new EventEmitter();
+    fakeRes.statusCode = 200;
+    fakeRes.headers = {};
+    process.nextTick(() => { resCallback(fakeRes); fakeRes.emit('data', Buffer.from('ok')); fakeRes.emit('end'); });
+    return { on() {}, end() {} };
+  };
+  const warnings = [];
+
+  const embedded = modelProxy.makeEmbeddedServer({
+    httpsRequestFn: fakeHttpsRequestFn,
+    log: (...a) => warnings.push(a.join(' ')),
+    onRequest: () => { throw new Error('boom from onRequest'); },
+  });
+  await new Promise((resolve) => embedded.listen(0, '127.0.0.1', resolve));
+  const port = embedded.address().port;
+
+  const status = await new Promise((resolve, reject) => {
+    const req = require('http').request({
+      host: '127.0.0.1', port, method: 'POST', path: '/v1/messages',
+      headers: { host: 'api.anthropic.com', 'content-length': String(rawBody.length) },
+    }, (res) => { res.on('data', () => {}); res.on('end', () => resolve(res.statusCode)); });
+    req.on('error', reject);
+    req.end(rawBody);
+  });
+
+  // Server is still alive: prove it by making a second, independent request on it.
+  const secondStatus = await new Promise((resolve, reject) => {
+    const req = require('http').request({
+      host: '127.0.0.1', port, method: 'POST', path: '/v1/messages',
+      headers: { host: 'api.anthropic.com', 'content-length': String(rawBody.length) },
+    }, (res) => { res.on('data', () => {}); res.on('end', () => resolve(res.statusCode)); });
+    req.on('error', reject);
+    req.end(rawBody);
+  });
+
+  embedded.close();
+
+  assert.equal(status, 200, 'the request that triggered the throwing hook must still complete');
+  assert.equal(secondStatus, 200, 'the server process/embedded server must still be serving requests');
+  assert.ok(warnings.some(w => /onRequest hook threw/i.test(w)));
+});
+
+test('regression: a throwing onResponse does not take down the server', async () => {
+  const rawBody = Buffer.from(JSON.stringify({ model: 'claude-crash-test-2' }), 'utf8');
+  const fakeHttpsRequestFn = (_options, resCallback) => {
+    const { EventEmitter } = require('events');
+    const fakeRes = new EventEmitter();
+    fakeRes.statusCode = 200;
+    fakeRes.headers = {};
+    process.nextTick(() => { resCallback(fakeRes); fakeRes.emit('data', Buffer.from('ok')); fakeRes.emit('end'); });
+    return { on() {}, end() {} };
+  };
+  const warnings = [];
+
+  const embedded = modelProxy.makeEmbeddedServer({
+    httpsRequestFn: fakeHttpsRequestFn,
+    log: (...a) => warnings.push(a.join(' ')),
+    onResponse: () => { throw new Error('boom from onResponse'); },
+  });
+  await new Promise((resolve) => embedded.listen(0, '127.0.0.1', resolve));
+  const port = embedded.address().port;
+
+  const status = await new Promise((resolve, reject) => {
+    const req = require('http').request({
+      host: '127.0.0.1', port, method: 'POST', path: '/v1/messages',
+      headers: { host: 'api.anthropic.com', 'content-length': String(rawBody.length) },
+    }, (res) => { res.on('data', () => {}); res.on('end', () => resolve(res.statusCode)); });
+    req.on('error', reject);
+    req.end(rawBody);
+  });
+
+  embedded.close();
+  assert.equal(status, 200);
+  assert.ok(warnings.some(w => /onResponse hook threw/i.test(w)));
+});
+
+// ── maxRequestBody: 64 MiB (overridable for tests) ─────────────────────────────────────────
+
+test('maxRequestBody: a raw body over the limit gets 413 invalid_request_error, and upstream is never contacted', async () => {
+  let upstreamCalled = false;
+  const fakeHttpsRequestFn = () => {
+    upstreamCalled = true;
+    return { on() {}, end() {} };
+  };
+
+  const embedded = modelProxy.makeEmbeddedServer({
+    httpsRequestFn: fakeHttpsRequestFn,
+    log: () => {},
+    maxRequestBody: 16, // tiny, for a fast test
+  });
+  await new Promise((resolve) => embedded.listen(0, '127.0.0.1', resolve));
+  const port = embedded.address().port;
+
+  const oversizedBody = Buffer.alloc(1024, 'x');
+  const { status, text } = await new Promise((resolve, reject) => {
+    const req = require('http').request({
+      host: '127.0.0.1', port, method: 'POST', path: '/v1/messages',
+      headers: { host: 'api.anthropic.com', 'content-length': String(oversizedBody.length) },
+    }, (res) => {
+      let buf = '';
+      res.on('data', (c) => { buf += c; });
+      res.on('end', () => resolve({ status: res.statusCode, text: buf }));
+    });
+    req.on('error', reject);
+    req.end(oversizedBody);
+  });
+
+  embedded.close();
+
+  assert.equal(status, 413);
+  const parsed = JSON.parse(text);
+  assert.equal(parsed.error.type, 'invalid_request_error');
+  assert.match(parsed.error.message, /\[void model-proxy\]/);
+  assert.equal(upstreamCalled, false, 'an oversized request has no bytes to forward — it must not pass through');
+});
+
+test('maxRequestBody: a decoded (decompressed) body over the limit also gets 413, even though the raw wire body is small', async () => {
+  let upstreamCalled = false;
+  const fakeHttpsRequestFn = () => {
+    upstreamCalled = true;
+    return { on() {}, end() {} };
+  };
+
+  const embedded = modelProxy.makeEmbeddedServer({
+    httpsRequestFn: fakeHttpsRequestFn,
+    log: () => {},
+    maxRequestBody: 16,
+  });
+  await new Promise((resolve) => embedded.listen(0, '127.0.0.1', resolve));
+  const port = embedded.address().port;
+
+  // A highly compressible payload: small on the wire, large once inflated.
+  const big = JSON.stringify({ model: 'claude-x', padding: 'a'.repeat(10000) });
+  const gzipped = zlib.gzipSync(Buffer.from(big, 'utf8'));
+  assert.ok(gzipped.length > 16, 'sanity: keep the raw body itself over the tiny test limit is fine, decode check is what we test');
+
+  const { status, text } = await new Promise((resolve, reject) => {
+    const req = require('http').request({
+      host: '127.0.0.1', port, method: 'POST', path: '/v1/messages',
+      headers: { host: 'api.anthropic.com', 'content-encoding': 'gzip', 'content-length': String(gzipped.length) },
+    }, (res) => {
+      let buf = '';
+      res.on('data', (c) => { buf += c; });
+      res.on('end', () => resolve({ status: res.statusCode, text: buf }));
+    });
+    req.on('error', reject);
+    req.end(gzipped);
+  });
+
+  embedded.close();
+
+  assert.equal(status, 413);
+  assert.equal(JSON.parse(text).error.type, 'invalid_request_error');
+  assert.equal(upstreamCalled, false);
+});
+
+// ── routing seam: injectable `route` hook (§12 item 1) ─────────────────────────────────────
+
+test('route hook: default route never handles anything — every request still reaches forwardToAnthropic (Phase 1 behavior preserved)', async () => {
+  const rawBody = Buffer.from(JSON.stringify({ model: 'claude-passthrough-default' }), 'utf8');
+  let upstreamCalled = false;
+  const fakeHttpsRequestFn = (_options, resCallback) => {
+    upstreamCalled = true;
+    const { EventEmitter } = require('events');
+    const fakeRes = new EventEmitter();
+    fakeRes.statusCode = 200;
+    fakeRes.headers = {};
+    process.nextTick(() => { resCallback(fakeRes); fakeRes.emit('end'); });
+    return { on() {}, end() {} };
+  };
+
+  const embedded = modelProxy.makeEmbeddedServer({ httpsRequestFn: fakeHttpsRequestFn, log: () => {} });
+  await new Promise((resolve) => embedded.listen(0, '127.0.0.1', resolve));
+  const port = embedded.address().port;
+
+  await new Promise((resolve, reject) => {
+    const req = require('http').request({
+      host: '127.0.0.1', port, method: 'POST', path: '/v1/messages',
+      headers: { host: 'api.anthropic.com', 'content-length': String(rawBody.length) },
+    }, (res) => { res.on('data', () => {}); res.on('end', resolve); });
+    req.on('error', reject);
+    req.end(rawBody);
+  });
+
+  embedded.close();
+  assert.equal(upstreamCalled, true);
+});
+
+test('route hook: when it declares a request handled, forwardToAnthropic (and thus the upstream) is never reached', async () => {
+  let upstreamCalled = false;
+  const fakeHttpsRequestFn = () => { upstreamCalled = true; return { on() {}, end() {} }; };
+  const rawBody = Buffer.from(JSON.stringify({ model: 'fake-model-1' }), 'utf8');
+
+  const embedded = modelProxy.makeEmbeddedServer({
+    httpsRequestFn: fakeHttpsRequestFn,
+    log: () => {},
+    route: async ({ res }) => {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ handled: 'by-route' }));
+      return true;
+    },
+  });
+  await new Promise((resolve) => embedded.listen(0, '127.0.0.1', resolve));
+  const port = embedded.address().port;
+
+  const text = await new Promise((resolve, reject) => {
+    const req = require('http').request({
+      host: '127.0.0.1', port, method: 'POST', path: '/v1/messages',
+      headers: { host: 'api.anthropic.com', 'content-length': String(rawBody.length) },
+    }, (res) => { let buf = ''; res.on('data', (c) => { buf += c; }); res.on('end', () => resolve(buf)); });
+    req.on('error', reject);
+    req.end(rawBody);
+  });
+
+  embedded.close();
+  assert.deepEqual(JSON.parse(text), { handled: 'by-route' });
+  assert.equal(upstreamCalled, false);
+});
+
+test('route hook: is never consulted for a non-routable path — request passes straight through', async () => {
+  let routeCalled = false;
+  let upstreamCalled = false;
+  const fakeHttpsRequestFn = (_options, resCallback) => {
+    upstreamCalled = true;
+    const { EventEmitter } = require('events');
+    const fakeRes = new EventEmitter();
+    fakeRes.statusCode = 200;
+    fakeRes.headers = {};
+    process.nextTick(() => { resCallback(fakeRes); fakeRes.emit('end'); });
+    return { on() {}, end() {} };
+  };
+
+  const embedded = modelProxy.makeEmbeddedServer({
+    httpsRequestFn: fakeHttpsRequestFn,
+    log: () => {},
+    route: async () => { routeCalled = true; return false; },
+  });
+  await new Promise((resolve) => embedded.listen(0, '127.0.0.1', resolve));
+  const port = embedded.address().port;
+
+  await new Promise((resolve, reject) => {
+    // GET /v1/models is not one of the two routable paths.
+    const req = require('http').request({
+      host: '127.0.0.1', port, method: 'GET', path: '/v1/models',
+      headers: { host: 'api.anthropic.com' },
+    }, (res) => { res.on('data', () => {}); res.on('end', resolve); });
+    req.on('error', reject);
+    req.end();
+  });
+
+  embedded.close();
+  assert.equal(routeCalled, false, 'route must not be consulted for a non-routable path');
+  assert.equal(upstreamCalled, true, 'a non-routable path still passes through to forwardToAnthropic');
+});
+
+test('route hook: a throwing route hook answers 500 api_error and never reaches the upstream (fail-closed, §7)', async () => {
+  let upstreamCalled = false;
+  const fakeHttpsRequestFn = () => { upstreamCalled = true; return { on() {}, end() {} }; };
+  const rawBody = Buffer.from(JSON.stringify({ model: 'fake-model-1' }), 'utf8');
+
+  const embedded = modelProxy.makeEmbeddedServer({
+    httpsRequestFn: fakeHttpsRequestFn,
+    log: () => {},
+    route: async () => { throw new Error('adapter registry blew up'); },
+  });
+  await new Promise((resolve) => embedded.listen(0, '127.0.0.1', resolve));
+  const port = embedded.address().port;
+
+  const { status, text } = await new Promise((resolve, reject) => {
+    const req = require('http').request({
+      host: '127.0.0.1', port, method: 'POST', path: '/v1/messages',
+      headers: { host: 'api.anthropic.com', 'content-length': String(rawBody.length) },
+    }, (res) => {
+      let buf = '';
+      res.on('data', (c) => { buf += c; });
+      res.on('end', () => resolve({ status: res.statusCode, text: buf }));
+    });
+    req.on('error', reject);
+    req.end(rawBody);
+  });
+
+  embedded.close();
+  assert.equal(status, 500);
+  assert.equal(JSON.parse(text).error.type, 'api_error');
+  assert.equal(upstreamCalled, false, 'a route failure must never fall open to Anthropic passthrough');
 });
 
 // ── full end-to-end: CONNECT -> TLS intercept -> local https stand-in, and blind tunnel ──
