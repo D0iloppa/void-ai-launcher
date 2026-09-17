@@ -209,6 +209,7 @@ function getHelpText() {
     '  void notify --send --to <alias> --subject <subject> --content <content>',
     '  void notify-worker',
     '  void daemon <start|stop|status|restart>',
+    '  void proxy <start|stop|status|restart>',
     '  void mcp <list|sync [--apply]>',
     '  void <tool> [args...] [--anon]',
     '',
@@ -222,6 +223,7 @@ function getHelpText() {
     '  void host',
     '  void notify --send --to my-telegram --subject "빌드 완료" --content "성공"',
     '  void daemon start',
+    '  void proxy start',
     '',
     '1. 주요 메뉴 설명',
     '   - History: 최근에 실행했던 도구와 인수들을 간편하게 재실행합니다.',
@@ -365,6 +367,10 @@ async function handleArgs(argv) {
     }
     case 'daemon': {
       await handleDaemonCli(rest);
+      return;
+    }
+    case 'proxy': {
+      await handleProxyCli(rest);
       return;
     }
     case 'mcp': {
@@ -691,6 +697,201 @@ async function handleDaemonCli(rest) {
         '  void daemon stop     — 실행 중인 voidemon 을 정상 종료',
         '  void daemon status   — 실행 여부/PID/최근 로그 확인',
         '  void daemon restart  — stop 후 start',
+      ].join('\n'));
+      return;
+  }
+}
+
+// ── model-proxy(투명 CONNECT 프록시) 헤드리스 CLI(void proxy ...) ───────────────────────
+// lib/modelProxy.js 가 순수 프록시 로직(CA 로딩 + CONNECT 서버 구성)을 갖고, 여기서는
+// lib/voidDaemon.js 의 싱글턴 pidfile 프리미티브(acquireSingleton/releaseSingleton/isAlive/
+// readPidFile)를 별도 pidfile 경로(modelProxy.pidFilePath())로 재사용해 프로세스 모델만
+// 다룬다 — voidDaemon.js 자체는 건드리지 않는다(그 pidfile 은 void-notify 전용). 프록시는
+// voidemon 의 runLoop 에 얹지 않는다: 리스닝 서버이지 폴 루프가 아니고, 프록시 포트 바인딩
+// 실패가 알림 발송 데몬을 절대 끌고 내려가면 안 되기 때문(CLAUDE.md: voidemon 은
+// void-notify 의 유일한 스케줄러). voidDaemon.spawnDetachedDaemon() 은 자식 argv 를
+// `<entryFile> daemon --run` 으로 하드코딩하고 있어 `proxy --run` 에는 그대로 재사용할 수
+// 없으므로, 동일한 detached-spawn 방식(child_process.spawn + stdio→logFile + unref)만 그대로
+// 미러링한 로컬 버전을 둔다.
+function spawnDetachedProxy({ logFile }) {
+  const logFd = fs.openSync(logFile, 'a');
+  let child;
+  try {
+    child = require('child_process').spawn(process.execPath, [__filename, 'proxy', '--run'], {
+      detached: true,
+      stdio: ['ignore', logFd, logFd],
+      windowsHide: true,
+    });
+    child.unref();
+  } finally {
+    try { fs.closeSync(logFd); } catch {}
+  }
+  return child;
+}
+
+// `void proxy --run` 이 스폰되는 실제 백그라운드 프로세스가 실행하는 진입점. 이 함수
+// 자체가 실행되는 컨텍스트(detached 자식)에서 싱글턴 pidfile 을 직접 획득한다 — "긴
+// 생명주기를 가진 프로세스가 자기 락을 스스로 쥔다" 원칙(runDaemonForeground 와 동일).
+// 단, 데몬과 달리 프록시는 사용자가 명시적으로 시작한 서비스이므로 포트 바인딩 실패는
+// fail-open 하지 않고 크게 실패한다(요청받은 CLAUDE.md 의 예외 사항).
+async function runProxyForeground(voidDaemon, modelProxy) {
+  const pidFile = modelProxy.pidFilePath();
+  const acquired = voidDaemon.acquireSingleton({ pidFile });
+  if (!acquired.ok) {
+    process.stderr.write(`model-proxy: 이미 실행 중입니다(pid ${acquired.pid}) — 시작을 취소합니다.\n`);
+    process.exit(1);
+    return;
+  }
+
+  const port = modelProxy.portFromEnv();
+  let front;
+  let ca;
+  try {
+    ({ front, ca } = modelProxy.createProxy({ hosts: modelProxy.DEFAULT_HOSTS }));
+  } catch (e) {
+    voidDaemon.releaseSingleton({ pidFile });
+    console.error(`[model-proxy] FATAL: CA/서버 초기화 실패: ${e.message}`);
+    process.exit(1);
+    return;
+  }
+
+  if (ca.reminted) {
+    console.error(`[model-proxy] CA material (재)발급됨 (reason=${ca.reason}) — 클라이언트는 새 ca.crt 를 다시 신뢰해야 하며, 실행 중인 AI 툴을 재시작해야 합니다.`);
+  }
+  console.error(`[model-proxy] ca.crt: ${path.join(ca.dir, 'ca.crt')}`);
+
+  // 파일 맨 아래(main().then(() => process.exit(...)))가 main() 이 resolve 되는 즉시
+  // 프로세스를 종료시킨다(다른 종료 경로가 이미 stdin raw-mode 핸들 때문에 process.exit()
+  // 을 명시 호출하는 것과 맞추기 위한 belt-and-suspenders 장치). 즉, front.listen() 이
+  // 성공한 시점에 바로 resolve 해버리면 막 띄운 서버가 그 즉시 죽는다 — 이 Promise 는
+  // "정지 요청을 받고 실제로 종료를 마칠 때"만 resolve 해야, 서비스의 전체 수명 동안
+  // 프로세스가 살아있는다(=daemon 의 runLoop 와 동등한 역할, 다만 리스닝 서버라 폴 루프가
+  // 아니라 이 Promise 로 "계속 살아있기"를 구현).
+  await new Promise((resolve) => {
+    let stopRequested = false;
+    const requestStop = () => {
+      if (stopRequested) return;
+      stopRequested = true;
+      console.error('[model-proxy] 종료 중...');
+      front.close(() => {
+        voidDaemon.releaseSingleton({ pidFile });
+        console.error('[model-proxy] 정상 종료');
+        resolve();
+      });
+    };
+    process.on('SIGTERM', requestStop);
+    process.on('SIGINT', requestStop);
+
+    // 사용자가 명시적으로 시작한 서비스의 포트 바인딩 실패는 fail-open 하지 않는다 —
+    // launcher.js 곳곳의 fail-open 훅(void-context 자동 기록, ensureDaemonRunning 등)과
+    // 달리 크게 실패해야 한다는 것이 이 스펙의 명시적 예외 사항이다.
+    front.once('error', (err) => {
+      voidDaemon.releaseSingleton({ pidFile });
+      console.error(`[model-proxy] FATAL: 리슨 실패(포트 ${port}): ${err.message}`);
+      process.exit(1);
+    });
+    front.listen(port, '127.0.0.1', () => {
+      console.error(`[model-proxy] listening on http://127.0.0.1:${port} pid=${process.pid}`);
+      console.error(`[model-proxy] intercepting: ${modelProxy.DEFAULT_HOSTS.join(', ')} — 그 외 모든 CONNECT 대상은 손대지 않는 blind TCP 터널입니다.`);
+    });
+  });
+}
+
+// `void proxy start` — 이미 살아있는 인스턴스가 있으면 스폰하지 않고 그대로 반환한다
+// (실제 락 획득은 detached 자식(--run)이 스스로 한다 — startDaemon 과 동일한 이유).
+function startProxy(voidDaemon, modelProxy) {
+  const pidFile = modelProxy.pidFilePath();
+  const existingPid = voidDaemon.readPidFile({ pidFile });
+  if (existingPid && voidDaemon.isAlive(existingPid)) {
+    console.log(`model-proxy already running (pid ${existingPid})`);
+    return;
+  }
+  const child = spawnDetachedProxy({ logFile: modelProxy.logFilePath() });
+  console.log(`model-proxy started (pid ${child.pid}, port ${modelProxy.portFromEnv()})`);
+}
+
+// `void proxy stop` — SIGTERM 후 최대 5초간(200ms 간격) 생존 여부를 폴링한다.
+async function stopProxy(voidDaemon, modelProxy, { quiet = false } = {}) {
+  const pidFile = modelProxy.pidFilePath();
+  const pid = voidDaemon.readPidFile({ pidFile });
+  if (!pid || !voidDaemon.isAlive(pid)) {
+    if (pid) { try { fs.unlinkSync(pidFile); } catch {} }
+    if (!quiet) console.log('model-proxy is not running');
+    return;
+  }
+  try {
+    process.kill(pid, 'SIGTERM');
+  } catch (e) {
+    if (!quiet) console.log(`model-proxy: pid ${pid} 에 신호를 보내지 못했습니다: ${e.message}`);
+    return;
+  }
+  const deadline = Date.now() + 5000;
+  while (Date.now() < deadline && voidDaemon.isAlive(pid)) {
+    await new Promise(r => setTimeout(r, 200));
+  }
+  if (voidDaemon.isAlive(pid)) {
+    if (!quiet) console.log(`model-proxy: pid ${pid} 가 5초 내에 종료되지 않았습니다`);
+    return;
+  }
+  const remaining = voidDaemon.readPidFile({ pidFile });
+  if (remaining === pid) { try { fs.unlinkSync(pidFile); } catch {} }
+  if (!quiet) console.log(`model-proxy stopped (pid ${pid})`);
+}
+
+function printProxyStatus(voidDaemon, modelProxy) {
+  const pidFile = modelProxy.pidFilePath();
+  const pid = voidDaemon.readPidFile({ pidFile });
+  const running = pid && voidDaemon.isAlive(pid);
+  if (!running) {
+    console.log('model-proxy: stopped');
+    return;
+  }
+  console.log(`model-proxy: running (pid ${pid}, port=${modelProxy.portFromEnv()})`);
+  try {
+    const content = fs.readFileSync(modelProxy.logFilePath(), 'utf8');
+    const lines = content.split('\n').filter(Boolean).slice(-10);
+    if (lines.length) {
+      console.log('--- last log lines ---');
+      lines.forEach(l => console.log(l));
+    }
+  } catch {}
+}
+
+async function handleProxyCli(rest) {
+  const sub = (rest[0] || '').toLowerCase();
+  const voidDaemon = require('./lib/voidDaemon');
+  const modelProxy = require('./lib/modelProxy');
+
+  switch (sub) {
+    case 'start':
+      startProxy(voidDaemon, modelProxy);
+      return;
+    case '--run': // 내부용 — proxy start 가 스폰하는 detached 자식이 실행하는 진입점
+      await runProxyForeground(voidDaemon, modelProxy);
+      return;
+    case 'stop':
+      await stopProxy(voidDaemon, modelProxy);
+      return;
+    case 'status':
+      printProxyStatus(voidDaemon, modelProxy);
+      return;
+    case 'restart':
+      await stopProxy(voidDaemon, modelProxy, { quiet: true });
+      startProxy(voidDaemon, modelProxy);
+      return;
+    default:
+      console.log([
+        'void proxy 사용법:',
+        '  void proxy start    — model-proxy(투명 CONNECT 프록시)를 백그라운드로 시작',
+        '  void proxy stop     — 실행 중인 model-proxy 를 정상 종료',
+        '  void proxy status   — 실행 여부/PID/최근 로그 확인',
+        '  void proxy restart  — stop 후 start',
+        '',
+        `기본 포트: ${require('./lib/modelProxy').DEFAULT_PORT} (VOID_MODEL_PROXY_PORT 로 오버라이드)`,
+        '사용 예:',
+        '  void proxy start',
+        '  HTTPS_PROXY=http://127.0.0.1:8788 HTTP_PROXY=http://127.0.0.1:8788 \\',
+        '  NODE_EXTRA_CA_CERTS=<storageDir>/model-proxy/ca.crt claude',
       ].join('\n'));
       return;
   }
