@@ -215,6 +215,7 @@ function getHelpText() {
     '  void notify-worker',
     '  void daemon <start|stop|status|restart>',
     '  void proxy <start|stop|status|restart>',
+    '  void browser <list|new|start|stop|debug|rm> [name]',
     '  void mcp <list|sync [--apply]>',
     '  void <tool> [args...] [--anon]',
     '',
@@ -376,6 +377,11 @@ async function handleArgs(argv) {
     }
     case 'daemon': {
       await handleDaemonCli(rest);
+      return;
+    }
+    case 'browser': {
+      const vb = require('./lib/voidBrowser');
+      await vb.cli(rest).catch(e => { console.error(e.message); process.exitCode = 1; });
       return;
     }
     case 'proxy': {
@@ -1195,6 +1201,7 @@ async function showSettingsMenu(topRows) {
       { key: '7', label: '사용량 조회', desc: 'Claude/Codex/agy 사용량 확인' },
       { key: '8', label: '세션 동기화', desc: '다른 기기와 네임드 세션을 WebSocket으로 동기화' },
       { key: '9', label: '업데이트 확인/적용', desc: 'git 기반 자동 업데이트 확인 및 적용' },
+      { key: 'b', label: '브라우저 프로필', desc: '로그인이 유지되는 이름 붙은 브라우저 실행/종료' },
       { key: 'x', label: 'experiments', desc: '실험적 부가 도구 (omniroute 등)' },
       { key: 'r', label: '재시작 (reboot)', desc: 'git 업데이트 없이 현재 로컬 코드로 프로세스 재기동' },
     ];
@@ -1220,6 +1227,8 @@ async function showSettingsMenu(topRows) {
       await require('./lib/sync').syncMenu(config, c);
     } else if (sel.key === '9') {
       await showUpdateMenu();
+    } else if (sel.key === 'b') {
+      await require('./lib/voidBrowser').browserMenu(ui, c);
     } else if (sel.key === 'x') {
       await require('./lib/experiments').experimentsMenu(config, c);
     } else if (sel.key === 'r') {
