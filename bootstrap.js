@@ -42,6 +42,8 @@ function launch(argv) {
 
 function main() {
   const argv = process.argv.slice(2);
+  const boot = require('./lib/bootScreen');
+  if (argv.length === 0) boot.begin('업데이트 확인 중');
 
   // 인수가 있는 직행 호출(void claude foo 등)은 업데이트 체크를 건너뛰고 바로 실행 —
   // 스크립트/파이프라인에서 쓰이는 경로를 절대 지연시키지 않는다.
@@ -61,6 +63,7 @@ function main() {
     try {
       const selfUpdate = require('./lib/selfUpdate');
       const check = selfUpdate.checkUpdate();
+      boot.end({ keepRaw: false }); // 아래 Y/N 프롬프트는 cooked 모드 필요 — 부팅 화면 종료(launcher 가 다시 띄움)
 
       if (check.available && check.behind > 0 && check.clean) {
         const peers = selfUpdate.peersAlive();
@@ -80,6 +83,7 @@ function main() {
     }
   }
 
+  boot.end({ keepRaw: false });
   launch(argv);
 }
 

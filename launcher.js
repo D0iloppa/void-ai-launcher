@@ -4,6 +4,10 @@
 const path = require('path');
 const fs = require('fs');
 
+// 대화형(인자 없음) 시작이면 무거운 require/DB open 이전에 즉시 raw+부팅 화면 — 부팅 중 키 echo(^[[B) 방지.
+const boot = require('./lib/bootScreen');
+if (process.argv.length <= 2) boot.begin('설정 불러오는 중');
+
 // 설정 소스는 lib/configDb.js (dJinn/SQLite) 로 통합됨 — 레거시 config.yml /
 // config.json 은 configDb 최초 초기화 시 흡수 후 *.migrated 로 rename 된다.
 // 다운스트림(theme/runner/cliPreflight/sessions 및 아래 config.tools 참조부)은
@@ -27,6 +31,7 @@ const assistantCommands = require('./lib/assistantCommands');
 // config.json 미존재 시 기본 스키마 자동 생성
 require('./lib/config');
 
+boot.step('테마/화면 준비 중');
 const palette = loadTheme(config);
 const c = makeColors(palette);
 ui.setColors(c, palette);
@@ -2704,6 +2709,7 @@ async function main() {
   if (argv.length > 0) {
     await handleArgs(argv);
   } else {
+    boot.end(); // 부팅 중 눌린 키 폐기 + 부팅 화면 정리 (메뉴로 새지 않게)
     ui.enterAltScreen();
     process.on('exit', ui.exitAltScreen);
     await showMainMenu();
