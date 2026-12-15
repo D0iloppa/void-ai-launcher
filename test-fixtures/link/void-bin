@@ -1,0 +1,3 @@
+#!/bin/sh
+# stand-in for the `void` executable on the "remote": VOID_REPO points at the checkout under test
+exec node "$VOID_REPO/bootstrap.js" "$@"

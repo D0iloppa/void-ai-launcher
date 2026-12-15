@@ -52,6 +52,8 @@ const argv = process.argv.slice(2);
 // not start background services or write automatic launcher telemetry.
 const embedded = argv.includes('--embedded');
 if (embedded) argv.splice(argv.indexOf('--embedded'), 1);
+// `void link serve|version` is an ssh-launched protocol endpoint: nothing background, no instance registration.
+const linkServe = argv[0] === 'link' && (argv[1] === 'serve' || argv[1] === 'version');
 const SESSION_CAPABLE_COMMANDS = new Set(['claude', 'codex', 'agy']);
 
 // ── --sudo 재실행 ─────────────────────────────────────────
@@ -73,7 +75,7 @@ if (argv.includes('--sudo')) {
 // 시작 시 자기 자신을 registry 에 등록하고, 죽은 프로세스의 흔적을 정리한다.
 // require 자체가 실패하거나 (모듈 누락 등) 파일시스템 문제가 있어도 launch 를
 // 절대 막아서는 안 되므로 전체를 try/catch 로 감싼다.
-if (!embedded) try {
+if (!embedded && !linkServe) try {
   const messagingRegistry = require('./lib/messaging/registry');
   messagingRegistry.registerSelf();
   messagingRegistry.pruneRegistry();
@@ -330,6 +332,7 @@ async function launchToolInner(tool, mode, extraArgs = [], attachArgs = []) {
   const titleCli = sessionToolCommand || tool.command || tool.name;
   const titleSuffix = sessionName ? `[${sessionName}]` : (isAnon ? '[anon]' : '');
   setTermTitle(`void-${titleCli}${titleSuffix}`);
+  try { require('./lib/messaging/registry').updateSelf({ tool: titleCli, session: sessionName || null }); } catch {}
 
   boot.step('void-context 기록');
   if (!embedded && sessionName) {
@@ -345,6 +348,7 @@ async function launchToolInner(tool, mode, extraArgs = [], attachArgs = []) {
     autoRecordVoidContextExit(sessionName);
   }
   setTermTitle('void');
+  try { require('./lib/messaging/registry').updateSelf({ tool: null, session: null }); } catch {}
 }
 
 // ── args 직행 ─────────────────────────────────────────────
@@ -395,6 +399,11 @@ async function handleArgs(argv) {
     }
     case 'daemon': {
       await handleDaemonCli(rest);
+      return;
+    }
+    case 'link': {
+      if (rest[0] === 'serve' || rest[0] === 'version') { require('./lib/link/serve').early(rest); return new Promise(() => {}); }
+      await require('./lib/link/cli').cli(rest);
       return;
     }
     case 'browser': {
@@ -588,6 +597,8 @@ async function runDaemonForeground(voidDaemon) {
       pollMs: dobisBridge.pollMsFromEnv(),
       workerFn: () => dobisBridge.pollOnce(),
     }),
+    // void link: 켜진 링크마다 ssh 로 dial 해 연결 유지(자체 backoff, 실패는 상태 변화만 로그). fail-open.
+    Promise.resolve().then(() => require('./lib/link/manager').runManager({ shouldStop: () => stopRequested, log: (...a) => console.error(...a) })).catch(() => {}),
   ]);
   voidDaemon.releaseSingleton();
   console.error('[voidemon] 정상 종료');
@@ -1223,6 +1234,7 @@ async function showSettingsMenu(topRows) {
       { key: '8', label: '세션 동기화', desc: '다른 기기와 네임드 세션을 WebSocket으로 동기화' },
       { key: '9', label: '업데이트 확인/적용', desc: 'git 기반 자동 업데이트 확인 및 적용' },
       { key: 'b', label: '브라우저 프로필', desc: '로그인이 유지되는 이름 붙은 브라우저 실행/종료' },
+      { key: 'l', label: '원격 링크', desc: '다른 기기의 void 와 ssh 로 상시 연결 (presence/메시지)' },
       { key: 'x', label: 'experiments', desc: '실험적 부가 도구 (omniroute 등)' },
       { key: 'r', label: '재시작 (reboot)', desc: 'git 업데이트 없이 현재 로컬 코드로 프로세스 재기동' },
     ];
@@ -1250,6 +1262,8 @@ async function showSettingsMenu(topRows) {
       await showUpdateMenu();
     } else if (sel.key === 'b') {
       await require('./lib/voidBrowser').browserMenu(ui, c);
+    } else if (sel.key === 'l') {
+      await require('./lib/link/cli').linkMenu(ui, c);
     } else if (sel.key === 'x') {
       await require('./lib/experiments').experimentsMenu(config, c);
     } else if (sel.key === 'r') {
@@ -2733,7 +2747,7 @@ async function showMainMenu() {
 // 동작상 주의: 이 모델 하에서 `void daemon stop` 은 "일시적(transient)" 이 된다 — 다음
 // `void` 실행이 곧바로 되살린다. 이것이 사용자가 요청한 "매 실행마다 깨우는(waker)" 의도된
 // 의미론이며, 이를 끄는 옵트아웃 플래그는 의도적으로 두지 않는다(범위 밖 / 과설계 방지).
-if (!embedded) try {
+if (!embedded && !linkServe) try {
   const voidDaemon = require('./lib/voidDaemon');
   if (voidDaemon.shouldEnsureDaemon(argv[0])) {
     voidDaemon.ensureDaemonRunning();
@@ -2801,7 +2815,7 @@ main()
 // would still run its synchronous prefix (module load + warmUsageCache's sync
 // work) ahead of the first paint and block it, reproducing the original bug.
 // A short setTimeout comfortably past the 50ms tick avoids that race.
-if (!embedded) setTimeout(() => {
+if (!embedded && !linkServe) setTimeout(() => {
   void_init().catch(() => {});
 }, 120);
 
@@ -2810,4 +2824,4 @@ if (!embedded) setTimeout(() => {
 // 동기 작업(첫 tick은 intervalMs 이후에나 실행)이라 첫 렌더 타이밍에 영향 없음 —
 // void_init()처럼 setTimeout 으로 지연시킬 필요가 없다. 겹침 가드와 .unref()는
 // lib/usageWarmup.js 의 startUsagePolling() 내부에서 처리된다.
-if (!embedded) require('./lib/usageWarmup').startUsagePolling(config);
+if (!embedded && !linkServe) require('./lib/usageWarmup').startUsagePolling(config);
