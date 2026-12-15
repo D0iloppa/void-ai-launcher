@@ -309,3 +309,19 @@ test('pollMsFromEnv: defaults to 60000, honors VOID_NOTIFY_POLL_MS when valid', 
     else process.env.VOID_NOTIFY_POLL_MS = original;
   }
 });
+
+test('runLoop: identical repeated poll errors are logged once, change and recovery log again', async () => {
+  const outcomes = ['a', 'a', 'a', 'b', 'ok', 'a'];
+  let i = 0;
+  const logs = [];
+  await voidDaemon.runLoop({
+    workerFn: async () => { const o = outcomes[i++]; if (o !== 'ok') throw new Error(o); },
+    shouldStop: () => i >= outcomes.length,
+    sleepFn: async () => {},
+    logFn: (m) => logs.push(m),
+  });
+  assert.deepEqual(logs, [
+    '[voidemon] poll error: a', '[voidemon] poll error: b',
+    '[voidemon] poll recovered', '[voidemon] poll error: a',
+  ]);
+});
