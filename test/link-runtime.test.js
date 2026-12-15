@@ -10,7 +10,8 @@ const rt = require('../lib/link/runtime');
 const state = require('../lib/link/state');
 const store = require('../lib/messaging/store');
 const registry = require('../lib/messaging/registry');
-test.after(() => fs.rmSync(TMP, { recursive: true, force: true }));
+// Windows refuses to delete the still-open message DB
+test.after(() => { try { fs.rmSync(TMP, { recursive: true, force: true }); } catch (e) { if (process.platform !== 'win32') throw e; } });
 
 const peer = { installId: 'vREMOTEPEER00', name: 'MainPC', caps: ['msg'] };
 let me;

@@ -198,7 +198,7 @@ test('applyUpdate fast-forwards a clean, behind worker repo and never touches np
   assert.equal(result.reason, 'updated');
   assert.equal(result.npmFailed, false);
   assert.notEqual(result.sha, beforeSha);
-  assert.equal(fs.readFileSync(path.join(workerDir, 'a.txt'), 'utf8'), 'v2\n');
+  assert.equal(fs.readFileSync(path.join(workerDir, 'a.txt'), 'utf8').replace(/\r\n/g, '\n'), 'v2\n'); // git autocrlf on Windows
 
   // 이미 최신이 된 뒤 다시 확인하면 behind:0
   const after = selfUpdate.checkUpdate({ repoRoot: workerDir });

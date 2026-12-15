@@ -33,6 +33,8 @@ function withTempStorage(fn) {
   // registerForkedSession 이 실제 ~/.claude-* 에 써서 (a) 실제 홈을 오염시키고
   // (b) genForkUuid() 가 매 실행 랜덤이라 파일이 누적돼 비멱등이 된다.
   process.env.HOME = homeDir;
+  const prevProfile = process.env.USERPROFILE; // Windows: os.homedir() reads USERPROFILE, not HOME
+  process.env.USERPROFILE = homeDir;
   try {
     return fn(dir);
   } finally {
@@ -40,6 +42,8 @@ function withTempStorage(fn) {
     else process.env.XDG_CONFIG_HOME = prevXdg;
     if (prevHome === undefined) delete process.env.HOME;
     else process.env.HOME = prevHome;
+    if (prevProfile === undefined) delete process.env.USERPROFILE;
+    else process.env.USERPROFILE = prevProfile;
     fs.rmSync(dir, { recursive: true, force: true });
     fs.rmSync(homeDir, { recursive: true, force: true });
   }

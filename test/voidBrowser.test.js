@@ -11,6 +11,7 @@ const RUN = tmp();
 process.env.VOID_BROWSER_RUN_BASE = RUN; // 평문 런타임 dir 을 테스트 전용 위치로
 const vb = require('../lib/voidBrowser');
 const store = require('../lib/voidBrowserStore');
+const POSIX = process.platform !== 'win32'; // Windows has no POSIX modes (0700 is a no-op; plaintext temp dir is on disk, documented)
 const PASS = 'correct horse battery';
 const DEAD = 2 ** 22 + 12345; // 존재하지 않는 pid
 
@@ -35,11 +36,11 @@ test('round-trip: seed → encrypted at rest (no plaintext, no key on disk) → 
   const onDisk = fs.readdirSync(path.join(root, 'work')).map(f => fs.readFileSync(path.join(root, 'work', f))).join('');
   assert.equal(onDisk.includes('topsecret-cookie'), false);
   assert.equal(onDisk.includes(PASS), false);
-  assert.equal(fs.statSync(path.join(root, 'work')).mode & 0o777, 0o700);
+  if (POSIX) assert.equal(fs.statSync(path.join(root, 'work')).mode & 0o777, 0o700);
   const d2 = store.prepare(root, 'work');
   assert.equal(fs.readFileSync(path.join(d2, 'Default', 'Cookies'), 'utf8'), 'SESSION=topsecret-cookie');
   assert.equal(fs.existsSync(path.join(d2, 'Default', 'Cache')), false);
-  assert.equal(fs.statSync(d2).mode & 0o777, 0o700);
+  if (POSIX) assert.equal(fs.statSync(d2).mode & 0o777, 0o700);
   store.wipe(d2);
 });
 

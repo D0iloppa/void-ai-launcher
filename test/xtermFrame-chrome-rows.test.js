@@ -14,6 +14,8 @@ const path = require('path');
 let pty = null, Terminal = null;
 try { pty = require('node-pty'); ({ Terminal } = require('@xterm/headless')); } catch {}
 const skip = !pty && 'node-pty / @xterm/headless not installed';
+// Windows ConPTY drops the child's mouse DECSET, so child-owned mouse routing can't be observed (claude uses wrapper-owned selection there).
+const skipChild = skip || (process.platform === 'win32' && 'child-owned mouse is unobservable under ConPTY');
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const FIX = path.join(__dirname, '..', 'test-fixtures');
@@ -77,7 +79,7 @@ const MATRIX = [];
 for (const cols of [80, 30]) for (const vpad of [0, 1]) for (const wm of [false, true]) MATRIX.push({ cols, vpad, wm });
 
 for (const c of MATRIX) {
-  test(`chrome fits and drag row == pointer row: cols ${c.cols}, vpad ${c.vpad}, ${c.wm ? 'wrapper selection' : 'child-owned mouse'}`, { skip }, async () => {
+  test(`chrome fits and drag row == pointer row: cols ${c.cols}, vpad ${c.vpad}, ${c.wm ? 'wrapper selection' : 'child-owned mouse'}`, { skip: c.wm ? skip : skipChild }, async () => {
     const s = await session(c);
     try {
       s.assertFrame('initial');

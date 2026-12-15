@@ -8,6 +8,8 @@ const os = require('os'), fs = require('fs'), path = require('path');
 const { spawn, execFile } = require('child_process');
 const test = require('node:test');
 const assert = require('node:assert');
+// the fake ssh is a shebang script, which Windows cannot spawn
+const e2e = process.platform === 'win32' ? test.skip : test;
 
 const REPO = path.join(__dirname, '..');
 const FIX = path.join(REPO, 'test-fixtures', 'link');
@@ -54,7 +56,7 @@ const linkAdd = (inst, name, to) => cli(inst, ['add', name, 'fakehost', '--remot
 const peersOnline = async (inst, alias) => (await cli(inst, ['peers'])).out.includes(`${alias}  ● 온라인`);
 const sessionCount = inst => { try { return fs.readdirSync(path.join(inst.xdg, 'void-launcher', 'link', 'sessions')).length; } catch { return 0; } };
 
-test('e2e: connect through banner noise, presence both ways, messages both ways (Korean, escapes stripped), kill/recover', { timeout: 120000 }, async () => {
+e2e('e2e: connect through banner noise, presence both ways, messages both ways (Korean, escapes stripped), kill/recover', { timeout: 120000 }, async () => {
   const A = mkInstall('alpha'), B = mkInstall('beta');
   const pidfile = path.join(TMP, 'ssh.pid');
   assert.strictEqual((await linkAdd(A, 'b')).code, 0);
@@ -108,7 +110,7 @@ test('e2e: connect through banner noise, presence both ways, messages both ways 
   await mgr.stopAndWait();
 });
 
-test('e2e: connection cut after ~800 bytes of every connection — at-least-once with dedupe: all 12 delivered exactly once', { timeout: 120000 }, async () => {
+e2e('e2e: connection cut after ~800 bytes of every connection — at-least-once with dedupe: all 12 delivered exactly once', { timeout: 120000 }, async () => {
   const A = mkInstall('gamma'), B = mkInstall('delta');
   await linkAdd(A, 'd');
   const mgr = startManager(A, B, { FAKE_SSH_DROP_AFTER_BYTES: '800' });
@@ -123,7 +125,7 @@ test('e2e: connection cut after ~800 bytes of every connection — at-least-once
   await mgr.stopAndWait();
 });
 
-test('e2e: both installs add each other → exactly one connection survives, the one dialled by the smaller id; messages flow', { timeout: 120000 }, async () => {
+e2e('e2e: both installs add each other → exactly one connection survives, the one dialled by the smaller id; messages flow', { timeout: 120000 }, async () => {
   const A = mkInstall('east'), B = mkInstall('west');
   await linkAdd(A, 'w'); await linkAdd(B, 'e');
   const mA = startManager(A, B), mB = startManager(B, A);
@@ -141,7 +143,7 @@ test('e2e: both installs add each other → exactly one connection survives, the
   await mA.stopAndWait(); await mB.stopAndWait();
 });
 
-test('e2e: receiver without a usable message store — presence works, link says so, nothing is acked or stored', { timeout: 60000 }, async () => {
+e2e('e2e: receiver without a usable message store — presence works, link says so, nothing is acked or stored', { timeout: 60000 }, async () => {
   const A = mkInstall('src'), B = mkInstall('nostore');
   B.db = path.join(TMP, 'no-such-dir', 'x.db'); // better-sqlite3 cannot create it → store unavailable on B
   await linkAdd(A, 'n');
@@ -164,7 +166,7 @@ test('e2e: receiver without a usable message store — presence works, link says
   await mgr.stopAndWait();
 });
 
-test('e2e: key login missing → one clear log line (not one per retry), and the exact check command', { timeout: 60000 }, async () => {
+e2e('e2e: key login missing → one clear log line (not one per retry), and the exact check command', { timeout: 60000 }, async () => {
   const A = mkInstall('keyless'), B = mkInstall('locked');
   await linkAdd(A, 'l');
   const mgr = startManager(A, B, { FAKE_SSH_MODE: 'auth-fail' });
@@ -182,7 +184,7 @@ test('e2e: key login missing → one clear log line (not one per retry), and the
   await mgr.stopAndWait();
 });
 
-test('e2e: `link test` walks every step against a healthy remote; remote void missing is diagnosed', { timeout: 60000 }, async () => {
+e2e('e2e: `link test` walks every step against a healthy remote; remote void missing is diagnosed', { timeout: 60000 }, async () => {
   const A = mkInstall('tester'), B = mkInstall('target');
   await linkAdd(A, 't');
   const ok = await cli(A, ['test', 't'], sshEnv(B));

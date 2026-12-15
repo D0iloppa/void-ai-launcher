@@ -12,6 +12,8 @@ const path = require('path');
 let pty = null, Terminal = null;
 try { pty = require('node-pty'); ({ Terminal } = require('@xterm/headless')); } catch {}
 const skip = !pty && 'node-pty / @xterm/headless not installed';
+// Windows ConPTY drops the child's mouse DECSET, so child-owned mouse routing can't be observed (claude uses wrapper-owned selection there).
+const skipChild = skip || (process.platform === 'win32' && 'child-owned mouse is unobservable under ConPTY');
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const FIX = path.join(__dirname, '..', 'test-fixtures');
@@ -43,7 +45,7 @@ async function session({ vpad = 1, wrapperMouse = false }) {
 }
 const osc52 = raw => [...raw.matchAll(/\x1b\]52;c;([^\x07\x1b]*)\x07/g)].map(m => Buffer.from(m[1], 'base64').toString());
 
-test('child-owned mouse (claude/default): reports arrive in the child\'s own coordinates', { skip }, async () => {
+test('child-owned mouse (claude/default): reports arrive in the child\'s own coordinates', { skip: skipChild }, async () => {
   for (const vpad of [1, 3]) {
     const s = await session({ vpad });
     try {

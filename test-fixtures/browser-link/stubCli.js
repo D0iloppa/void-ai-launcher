@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // 테스트용 가짜 claude/codex. 자격증명 토큰 = "tok-<email>#<n>" (가짜). STUB_MODE: ok|fail|nocred|hang
 const fs = require('fs'), path = require('path'), cp = require('child_process');
-const kind = path.basename(process.argv[1]).startsWith('codex') ? 'codex' : 'claude';
+const kind = process.env.STUB_KIND || (path.basename(process.argv[1]).startsWith('codex') ? 'codex' : 'claude');
 const dir = process.env[kind === 'codex' ? 'CODEX_HOME' : 'CLAUDE_CONFIG_DIR'];
 const file = path.join(dir, kind === 'codex' ? 'auth.json' : '.credentials.json');
 const a = process.argv.slice(2);
@@ -13,7 +13,7 @@ if (a.includes('status')) {
   else { if (t) console.log('Logged in using ChatGPT'); else console.log('Not logged in'); process.exit(t ? 0 : 1); }
 } else {
   if (process.env.STUB_LOG) fs.appendFileSync(process.env.STUB_LOG, `login ${Date.now()}\n`);
-  cp.spawnSync(process.env.BROWSER, ['https://auth.example/oauth?state=SECRET']);
+  cp.spawnSync(process.env.BROWSER, ['https://auth.example/oauth?state=SECRET'], { shell: process.platform === 'win32' }); // Windows: BROWSER 는 .cmd
   let m = process.env.STUB_MODE || 'ok';
   if (m === 'late') { // 로그인 CLI 가 끝난 뒤에 BROWSER shim 을 다시 부르는 자식(같은 프로세스 그룹)을 남긴다
     cp.spawn('sh', ['-c', 'sleep 1.5; "$BROWSER" https://late.example/x'], { stdio: 'ignore' }).unref();

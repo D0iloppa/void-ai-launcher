@@ -2,6 +2,7 @@
 // 회귀: 인증 갱신 뒤 /dev/shm/void-browser-<name>-XXXX 가 다시 생기던 문제 — shim 이 비감독 크롬을 띄우던 경로 차단,
 // 암호화 뒤 dir 사용 프로세스 정리/삭제 확인, 주인 없는 런타임 dir sweep, view dir 정리.
 const test = require('node:test');
+const linuxTest = process.platform === 'linux' ? test : test.skip; // /proc, shebang stubs, Xvnc
 const assert = require('node:assert/strict');
 const fs = require('fs');
 const os = require('os');
@@ -34,7 +35,7 @@ function junkDir(name, withData) {
   old(d); return d;
 }
 
-test('shim: refuses (and starts nothing) unless armed, dir exists and the supervised pid is alive — incl. a call arriving after stop', async () => {
+linuxTest('shim: refuses (and starts nothing) unless armed, dir exists and the supervised pid is alive — incl. a call arriving after stop', async () => {
   const root = await newRoot();
   await vb.start('p', { root, bin: BIN, headless: true });
   const st = stateOf(root, 'p'); const base = tmp(); const armed = path.join(base, 'armed'); fs.writeFileSync(armed, '1');
@@ -51,7 +52,7 @@ test('shim: refuses (and starts nothing) unless armed, dir exists and the superv
   assert.deepEqual(left(), []);
 });
 
-test('renewal: a BROWSER shim call arriving after the login CLI/browser are gone starts nothing and recreates no runtime dir', async () => {
+linuxTest('renewal: a BROWSER shim call arriving after the login CLI/browser are gone starts nothing and recreates no runtime dir', async () => {
   const root = await newRoot(['b1']);
   const base = tmp(); const configDir = path.join(base, '.claude-s1'); fs.mkdirSync(configDir, { mode: 0o700 });
   fs.writeFileSync(path.join(configDir, '.credentials.json'), JSON.stringify({ claudeAiOauth: { accessToken: 'tok-a@x.com#1' } }), { mode: 0o600 });
@@ -69,7 +70,7 @@ test('renewal: a BROWSER shim call arriving after the login CLI/browser are gone
   } finally { delete process.env.STUB_MODE; }
 });
 
-test('after re-encryption nothing may still use the runDir: strays are killed before archiving and the dir stays gone', async () => {
+linuxTest('after re-encryption nothing may still use the runDir: strays are killed before archiving and the dir stays gone', async () => {
   const root = await newRoot();
   await vb.start('p', { root, bin: BIN, headless: true });
   const { runDir } = stateOf(root, 'p');
@@ -85,7 +86,7 @@ test('after re-encryption nothing may still use the runDir: strays are killed be
   store.wipe(store.prepare(root, 'p')); // 아카이브는 여전히 정상
 });
 
-test('dir that reappears right after the archive (late unsupervised browser) is killed + wiped within seconds, with a notice', async () => {
+linuxTest('dir that reappears right after the archive (late unsupervised browser) is killed + wiped within seconds, with a notice', async () => {
   const root = await newRoot();
   await vb.start('p', { root, bin: BIN, headless: true });
   const { runDir } = stateOf(root, 'p');
@@ -101,7 +102,7 @@ test('dir that reappears right after the archive (late unsupervised browser) is 
   assert.match(errs.join(''), /다시 생겨 정리했습니다/);
 });
 
-test('sweep: orphan runtime dirs — empty shells wiped; data kept (locked) / rescued to orphan-*.vbx (unlocked); live, in-use and fresh dirs untouched', async () => {
+linuxTest('sweep: orphan runtime dirs — empty shells wiped; data kept (locked) / rescued to orphan-*.vbx (unlocked); live, in-use and fresh dirs untouched', async () => {
   const root = await newRoot(['wellconn']);
   const shell = junkDir('wellconn', false), withData = junkDir('wellconn', true), noProf = junkDir('ghost', true);
   const live = junkDir('wellconn', true); fs.writeFileSync(path.join(root, 'wellconn', 'state.json'), JSON.stringify({ supervisor: process.pid, runDir: live, startedAt: new Date().toISOString() }));
@@ -128,7 +129,7 @@ test('sweep: orphan runtime dirs — empty shells wiped; data kept (locked) / re
   user.kill('SIGKILL'); for (const d of [noProf, live, inUse, fresh, unrelated]) fs.rmSync(d, { recursive: true, force: true });
 });
 
-test('sweep(): runs the runtime-dir pass too (CLI/menu path) and also reaps a stale state\'s strays', async () => {
+linuxTest('sweep(): runs the runtime-dir pass too (CLI/menu path) and also reaps a stale state\'s strays', async () => {
   const root = await newRoot(['p']); const d = junkDir('p', false);
   const r = await vb.sweep({ root });
   assert.deepEqual(r.map(x => x[1]), ['wiped-empty']); assert.equal(fs.existsSync(d), false);
@@ -144,7 +145,7 @@ test('sweep(): runs the runtime-dir pass too (CLI/menu path) and also reaps a st
   assert.equal(vb.procAlive(s1.pid), false); assert.equal(vb.procAlive(st.pid), false); assert.equal(fs.existsSync(st.runDir), false);
 });
 
-test('view dirs: a leftover process using the view dir is killed and the dir verified gone; dead-owner dirs are swept', async () => {
+linuxTest('view dirs: a leftover process using the view dir is killed and the dir verified gone; dead-owner dirs are swept', async () => {
   const dir = fs.mkdtempSync(path.join(RUN, `void-view-${process.pid}-`));
   fs.writeFileSync(path.join(dir, 'xauth'), 'x');
   const s1 = stray([], { XAUTHORITY: path.join(dir, 'xauth') }); await sleep(300);

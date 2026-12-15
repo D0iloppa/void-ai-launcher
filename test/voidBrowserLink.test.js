@@ -13,8 +13,9 @@ process.env.VOID_BROWSER_RUN_BASE = RUN;
 process.env.XDG_CONFIG_HOME = tmp(); // storage.js(sessions.json) 를 테스트 전용 위치로
 process.env.STUB_LOG = path.join(tmp(), 'browser.log');
 const FIX = path.join(__dirname, '..', 'test-fixtures', 'browser-link');
-const BIN = path.join(FIX, 'stubBrowser.js');
-const BINS = { claude: path.join(FIX, 'claude'), codex: path.join(FIX, 'codex') };
+const WIN = process.platform === 'win32'; // Windows: git checks symlinks out as text and shebangs don't run → .cmd wrappers
+const BIN = path.join(FIX, WIN ? 'stubBrowser.cmd' : 'stubBrowser.js');
+const BINS = { claude: path.join(FIX, WIN ? 'claude.cmd' : 'claude'), codex: path.join(FIX, WIN ? 'codex.cmd' : 'codex') };
 const vb = require('../lib/voidBrowser');
 const store = require('../lib/voidBrowserStore');
 const link = require('../lib/voidBrowserLink');
@@ -66,7 +67,7 @@ test('auth success (claude): fresh creds swapped in, login URL handed to the run
   const r = await renew(e);
   assert.deepEqual(r, { ok: true, line: '갱신됨' });
   assert.match(fs.readFileSync(e.credFile, 'utf8'), /tok-a@x\.com#2/);
-  assert.equal(fs.statSync(e.credFile).mode & 0o777, 0o600);
+  if (!WIN) assert.equal(fs.statSync(e.credFile).mode & 0o777, 0o600);
   assert.deepEqual(fs.readdirSync(e.configDir).sort(), ['.credentials.json']); // 백업 제거됨
   assert.deepEqual(fs.readdirSync(e.base).filter(d => d.startsWith('.void-auth-')), []);
   assert.match(fs.readFileSync(process.env.STUB_LOG, 'utf8'), /^open true/m);
@@ -144,7 +145,7 @@ test('attach (claude): ephemeral loopback port, 0600 temp MCP config, browser st
   const a = await link.attach('b1', 'claude', { root: e.root, io: e.io, bin: BIN });
   assert.equal(a.args[0], '--mcp-config');
   const f = a.args[1];
-  assert.equal(fs.statSync(f).mode & 0o777, 0o600);
+  if (!WIN) assert.equal(fs.statSync(f).mode & 0o777, 0o600);
   const cfg = JSON.parse(fs.readFileSync(f, 'utf8'));
   const url = cfg.mcpServers.browser.args.at(-1);
   assert.match(url, /^http:\/\/127\.0\.0\.1:\d+$/);
@@ -164,7 +165,7 @@ test('attach (claude): ephemeral loopback port, 0600 temp MCP config, browser st
 test('attach (codex): -c overrides, no files; agy/unknown unsupported → asks, never blocks', async () => {
   const e = await env();
   const a = await link.attach('b1', 'codex', { root: e.root, io: e.io, bin: BIN });
-  assert.equal(a.args[0], '-c'); assert.match(a.args[1], /^mcp_servers\.browser\.command="npx"$/);
+  assert.equal(a.args[0], '-c'); assert.match(a.args[1], WIN ? /^mcp_servers\.browser\.command="cmd"$/ : /^mcp_servers\.browser\.command="npx"$/);
   assert.match(a.args[3], /--browserUrl.*http:\/\/127\.0\.0\.1:\d+/);
   await a.cleanup();
   e.io.yes = true; assert.deepEqual(await link.attach('b1', 'agy', { root: e.root, io: e.io }), { skip: true });

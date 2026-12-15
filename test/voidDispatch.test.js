@@ -9,6 +9,9 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
 const vd = require('../lib/voidDispatch');
 
 test('buildDispatchArgs: claude 는 -p + JSON 출력, 옵션이 뒤에 붙는다', () => {
@@ -100,7 +103,16 @@ test('parseResult: codex 는 평문 stdout 을 그대로 반환', () => {
 });
 
 test('resolveProfile: 세션 레코드가 없어도 관례 경로로 폴백한다', () => {
-  const resolved = vd.resolveProfile('nonexistent-profile-xyz', 'claude');
+  // resolveSessionConfigDir mkdirs under os.homedir(): isolate it (HOME on POSIX, USERPROFILE on Windows)
+  const prev = [process.env.HOME, process.env.USERPROFILE];
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'vd-home-'));
+  process.env.HOME = process.env.USERPROFILE = home;
+  let resolved;
+  try { resolved = vd.resolveProfile('nonexistent-profile-xyz', 'claude'); }
+  finally {
+    for (const [k, v] of [['HOME', prev[0]], ['USERPROFILE', prev[1]]]) if (v === undefined) delete process.env[k];
+    fs.rmSync(home, { recursive: true, force: true });
+  }
   assert.equal(resolved.profile, 'nonexistent-profile-xyz');
   assert.equal(resolved.toolCommand, 'claude');
   assert.match(resolved.configDir, /\.claude-nonexistent-profile-xyz$/);

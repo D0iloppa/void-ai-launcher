@@ -21,7 +21,7 @@ process.env.XDG_CONFIG_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'model-proxy
 const forge = require('node-forge');
 const modelProxyCa = require('../lib/modelProxyCa');
 
-const DIR = '/fake/model-proxy';
+const DIR = path.normalize('/fake/model-proxy'); // backslashes on Windows, so path.join(DIR, ..) keys match startsWith(DIR)
 
 function makeFakeFs(initialFiles = {}) {
   const files = new Map(Object.entries(initialFiles));

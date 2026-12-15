@@ -1,6 +1,7 @@
 'use strict';
 // void browser view — 가짜 Xvnc/WM/크롬(test-fixtures/browser-view)·temp dir 만 사용. 실제 프로필/로그인/디스플레이 없음.
 const test = require('node:test');
+const linuxTest = process.platform === 'linux' ? test : test.skip; // /proc, shebang stubs, Xvnc
 const assert = require('node:assert/strict');
 const fs = require('fs');
 const os = require('os');
@@ -86,7 +87,7 @@ test('unsupported platform: one-line message, nothing started', async () => {
   assert.deepEqual(left(), []);
 });
 
-test('relay: loopback-only bind; token/cookie/Host/Origin enforcement; headers; no external assets', async () => {
+linuxTest('relay: loopback-only bind; token/cookie/Host/Origin enforcement; headers; no external assets', async () => {
   const root = await newRoot();
   const v = await view.open('p', { root });
   try {
@@ -147,7 +148,7 @@ test('relay: loopback-only bind; token/cookie/Host/Origin enforcement; headers; 
   assert.deepEqual(left(), []);
 });
 
-test('lifecycle: view start → CDP off, display env on the browser → stop tears down everything (no Xvnc/WM/sockets/plaintext left)', async () => {
+linuxTest('lifecycle: view start → CDP off, display env on the browser → stop tears down everything (no Xvnc/WM/sockets/plaintext left)', async () => {
   const root = await newRoot();
   process.env.STUB_BROWSER_INFO = path.join(tmp(), 'info.json');
   const v = await view.open('p', { root });
@@ -181,7 +182,7 @@ test('lifecycle: view start → CDP off, display env on the browser → stop tea
   delete process.env.STUB_BROWSER_INFO;
 });
 
-test('teardown when the browser dies on its own (window closed / crash) and via `stop` from another path', async () => {
+linuxTest('teardown when the browser dies on its own (window closed / crash) and via `stop` from another path', async () => {
   const root = await newRoot();
   const v = await view.open('p', { root });
   const st = stateOf(root, 'p');
@@ -206,7 +207,7 @@ function runDriver(root, mode) {
   return { child, ready, exited, out: () => out };
 }
 
-test('Ctrl-C (SIGINT) and SIGTERM on the supervising void process: clean stop, re-encrypted, nothing left', async () => {
+linuxTest('Ctrl-C (SIGINT) and SIGTERM on the supervising void process: clean stop, re-encrypted, nothing left', async () => {
   for (const sig of ['SIGINT', 'SIGTERM']) {
     const root = path.join(XDG, 'void-launcher', 'browsers'); fs.mkdirSync(root, { recursive: true });
     store.lock(); store.unlock(root, PASS);
@@ -224,7 +225,7 @@ test('Ctrl-C (SIGINT) and SIGTERM on the supervising void process: clean stop, r
   }
 });
 
-test('void process SIGKILLed: orphans are swept (sweepOrphans) and recover() re-encrypts + removes the view dir', async () => {
+linuxTest('void process SIGKILLed: orphans are swept (sweepOrphans) and recover() re-encrypts + removes the view dir', async () => {
   const root = path.join(XDG, 'void-launcher', 'browsers');
   store.lock(); store.unlock(root, PASS);
   const d = runDriver(root, 'open'); await d.ready;
@@ -239,7 +240,7 @@ test('void process SIGKILLed: orphans are swept (sweepOrphans) and recover() re-
   assert.deepEqual(left(), []);
 });
 
-test('Xvnc that cannot start: clear error, nothing left, profile not left running', async () => {
+linuxTest('Xvnc that cannot start: clear error, nothing left, profile not left running', async () => {
   const root = await newRoot();
   process.env.STUB_XVNC_FAIL = '1';
   try { await assert.rejects(view.open('p', { root }), /Xvnc 가 시작되지 않았습니다.*Fatal server error/); } finally { delete process.env.STUB_XVNC_FAIL; }
@@ -247,7 +248,7 @@ test('Xvnc that cannot start: clear error, nothing left, profile not left runnin
   assert.equal((await vb.status('p', { root })).running, false);
 });
 
-test('missing dependency: open() refuses with the exact apt command', async () => {
+linuxTest('missing dependency: open() refuses with the exact apt command', async () => {
   const root = await newRoot();
   const keep = { x: process.env.VOID_VIEW_XVNC, w: process.env.VOID_VIEW_WM, p: process.env.PATH };
   delete process.env.VOID_VIEW_XVNC; delete process.env.VOID_VIEW_WM; process.env.PATH = '/nonexistent';
@@ -256,7 +257,7 @@ test('missing dependency: open() refuses with the exact apt command', async () =
   assert.deepEqual(left(), []);
 });
 
-test('already running elsewhere: cannot be moved — refused unless the owner confirms a clean restart; never two instances', async () => {
+linuxTest('already running elsewhere: cannot be moved — refused unless the owner confirms a clean restart; never two instances', async () => {
   const root = await newRoot();
   await vb.start('p', { root, headless: true, bin: path.join(LINK_FIX, 'stubBrowser.js') });
   const old = stateOf(root, 'p');
@@ -277,7 +278,7 @@ test('already running elsewhere: cannot be moved — refused unless the owner co
   assert.deepEqual(left(), []);
 });
 
-test('viewer disconnect keeps the browser running; reconnect with the same link; newest viewer replaces the old one', async () => {
+linuxTest('viewer disconnect keeps the browser running; reconnect with the same link; newest viewer replaces the old one', async () => {
   const root = await newRoot();
   const v = await view.open('p', { root });
   try {
@@ -298,7 +299,7 @@ test('viewer disconnect keeps the browser running; reconnect with the same link;
   } finally { await v.stop(); }
 });
 
-test('waitConnected: ok when a viewer connects; timeout / cancel / closed otherwise', async () => {
+linuxTest('waitConnected: ok when a viewer connects; timeout / cancel / closed otherwise', async () => {
   const root = await newRoot();
   const v = await view.open('p', { root });
   try {
@@ -341,7 +342,7 @@ const safe = (e, r) => {
   assert.deepEqual(left(), []);
 };
 
-test('renewal via remote view: success swaps credential, everything torn down; login (and its time limit) starts only after the viewer connects', async () => {
+linuxTest('renewal via remote view: success swaps credential, everything torn down; login (and its time limit) starts only after the viewer connects', async () => {
   const e = await renewEnv(); fs.rmSync(process.env.STUB_LOG, { force: true }); e.connectDelay = 1200;
   const r = await renewRemote(e, { timeoutMs: 15000 });
   assert.deepEqual(r, { ok: true, line: '갱신됨' });
@@ -355,7 +356,7 @@ test('renewal via remote view: success swaps credential, everything torn down; l
   assert.deepEqual(fs.readdirSync(e.configDir).sort(), ['.credentials.json']);
 });
 
-test('renewal via remote view: every failure leaves the credential byte-identical and tears everything down', async (t) => {
+linuxTest('renewal via remote view: every failure leaves the credential byte-identical and tears everything down', async (t) => {
   const cases = {
     'viewer never connects (bounded wait, login never started)': { connect: false, o: { connectTimeoutMs: 600 }, re: /접속 시간 초과/, noLogin: true },
     'cancelled while waiting for the viewer': { connect: false, o: () => { const ac = new AbortController(); setTimeout(() => ac.abort(), 300); return { signal: ac.signal }; }, re: /취소됨/, noLogin: true },
@@ -386,7 +387,7 @@ test('renewal via remote view: every failure leaves the credential byte-identica
   }
 });
 
-test('renewal local mode is unchanged (where omitted/local never touches the view module)', async () => {
+linuxTest('renewal local mode is unchanged (where omitted/local never touches the view module)', async () => {
   const e = await renewEnv();
   let touched = false;
   const r = await link.renewAuth(e.session, { root: e.root, io: e.io, bins: { claude: path.join(LINK_FIX, 'claude') }, bin: path.join(LINK_FIX, 'stubBrowser.js'),

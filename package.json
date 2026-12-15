@@ -24,9 +24,9 @@
     "preinstall": "node ./scripts/install-djinn.js",
     "postinstall": "node ./scripts/init-void-context.js && node ./scripts/init-void-notify.js && node ./scripts/fix-node-pty-perms.js",
     "start": "node launcher.js",
-    "check": "node --check launcher.js && node --check bootstrap.js && node --check lib/*.js && node --check lib/void-persistent/*.js && node --check lib/messaging/*.js && node --check lib/link/*.js && node --check lib/pet/*.js",
+    "check": "node scripts/run.js check",
     "build": "node ./cmd_generator.js",
-    "test": "node --test test/"
+    "test": "node scripts/run.js test"
   },
   "dependencies": {
     "ink": "^4.4.1",

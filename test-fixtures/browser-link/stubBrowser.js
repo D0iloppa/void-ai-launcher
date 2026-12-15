@@ -5,6 +5,10 @@ const fs = require('fs'), http = require('http');
 const a = process.argv.slice(2);
 if (a.some(x => x.startsWith('https://'))) { fs.appendFileSync(process.env.STUB_LOG, `open ${(a.find(x => x.startsWith('--user-data-dir=')) || '').length > 0}\n`); process.exit(0); }
 const p = a.find(x => x.startsWith('--remote-debugging-port='));
-if (p) http.createServer((q, r) => r.end('{}')).listen(+p.split('=')[1], '127.0.0.1');
+if (p) { // CDP 흉내: /json/version + WebSocket 의 Browser.close (Windows 는 SIGTERM 이 없어 이걸로 정상 종료)
+  const port = +p.split('=')[1];
+  const srv = http.createServer((q, r) => r.end(JSON.stringify({ webSocketDebuggerUrl: `ws://127.0.0.1:${port}/devtools/browser/stub` }))).listen(port, '127.0.0.1');
+  new (require('ws').Server)({ server: srv }).on('connection', (w) => w.on('message', (m) => { if (JSON.parse(m).method === 'Browser.close') process.exit(0); }));
+}
 else setInterval(() => {}, 1000);
 process.on('SIGTERM', () => process.exit(0));
