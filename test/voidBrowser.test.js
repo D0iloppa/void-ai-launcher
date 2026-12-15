@@ -174,3 +174,11 @@ test('findBinary: env override, config override, platform candidates, error', ()
   assert.match(vb.findBinary({ env: { PROGRAMFILES: 'C:\\PF' }, platform: 'win32', root: r2, exists: () => true }), /chrome\.exe$/);
   assert.throws(() => vb.findBinary({ env: {}, platform: 'darwin', root: r2, exists: () => false }), /찾을 수 없습니다/);
 });
+
+test('cli: help/--help/-h and unknown subcommands print the Korean help without touching profiles', async () => {
+  const out = []; const orig = console.log; console.log = (m) => out.push(m);
+  try { for (const a of ['help', '--help', '-h', 'bogus']) await vb.cli([a]); } finally { console.log = orig; }
+  assert.equal(out.length, 4);
+  for (const o of out) { assert.equal(o, vb.HELP); }
+  assert.match(vb.HELP, /start <이름> \[--headless\]/); assert.match(vb.HELP, /마스터 패스프레이즈/);
+});
