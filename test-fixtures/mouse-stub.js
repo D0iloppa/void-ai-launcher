@@ -4,12 +4,16 @@
 // highlights (inverse) the row it was told about. Used by the drag-copy harness.
 const fs = require('fs');
 const log = process.env.MOUSE_STUB_LOG;
-const rows = process.stdout.rows, cols = process.stdout.columns;
-let out = '\x1b[?1049h\x1b[2J';
-for (let r = 1; r <= rows; r++) out += `\x1b[${r};1HROW ${r}`;
-out += '\x1b[?1002h\x1b[?1006h';
-process.stdout.write(out);
-if (log) fs.appendFileSync(log, `size ${cols}x${rows}\n`);
+const paint = () => {
+  const rows = process.stdout.rows;
+  let out = '\x1b[2J';
+  for (let r = 1; r <= rows; r++) out += `\x1b[${r};1HROW ${r}`;
+  process.stdout.write(out);
+  if (log) fs.appendFileSync(log, `size ${process.stdout.columns}x${rows}\n`);
+};
+process.stdout.write('\x1b[?1049h\x1b[?1002h\x1b[?1006h');
+paint();
+process.stdout.on('resize', paint);
 process.stdin.setRawMode(true);
 process.stdin.on('data', d => {
   const s = d.toString('latin1');
