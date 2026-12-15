@@ -27,6 +27,7 @@ Global install makes `void` available as a system command. Direct invocation: `v
 |------|---------------|
 | `runner.js` | `runTool` / `runCommandLine` / `runHostShell` — resolves session profile, sets env vars, calls wrapper or falls back to spawnSync |
 | `wrapper.js` | node-pty framed terminal. `runWrapped` (single process), `runWrappedShell` (tabbed shell with Ctrl+A prefix keybindings). Uses DECSLRM + DECVSSM escape sequences to confine PTY output inside border margins |
+| `mouseCopy.js` | Pure mouse/clipboard logic for `xtermFrame.js`: outer→child mouse coordinate mapping + re-encoding (SGR/1015/X10), child OSC 52 *write* tap (never queries), wrapper-owned drag selection → text (codex/agy; copies via OSC 52 only, never the server's OS clipboard). Tests: `test/mouseCopy.test.js`, e2e `test/xtermFrame-mouse.test.js` (fixtures in `test-fixtures/`) |
 | `ui.js` | All TUI rendering: box/frame drawing, CJK-aware column width, raw-mode keypress loop, `menu()` / `homeMenu()` / `message()` / `input()` |
 | `sessions.js` | tmux session management + named CLI sessions (create/delete per tool) |
 | `storage.js` | JSON persistence in `~/.config/void-launcher/` (XDG fallback chain): `last.json`, `history.json`, `sessions.json` |

@@ -67,11 +67,11 @@ test('buildMailRestartLabel leaves the label untouched when there is no request 
 test('getInputProfile returns wrapperMouse true for codex and agy', () => {
   const codexProfile = xtermFrame.getInputProfile('codex');
   assert.equal(codexProfile.wrapperMouse, true);
-  assert.equal(codexProfile.mouseEnable, '\x1b[?1000h\x1b[?1006h');
+  assert.equal(codexProfile.mouseEnable, '\x1b[?1002h\x1b[?1006h');
 
   const agyProfile = xtermFrame.getInputProfile('agy');
   assert.equal(agyProfile.wrapperMouse, true);
-  assert.equal(agyProfile.mouseEnable, '\x1b[?1000h\x1b[?1006h');
+  assert.equal(agyProfile.mouseEnable, '\x1b[?1002h\x1b[?1006h');
 
   const claudeProfile = xtermFrame.getInputProfile('claude');
   assert.equal(claudeProfile.wrapperMouse, false);
@@ -81,7 +81,7 @@ test('getInputProfile returns wrapperMouse true for codex and agy', () => {
 test('getInputProfile forces wrapperMouse true for claude when forceWrapperMouse is set (void-omni-persistent), but leaves plain claude untouched', () => {
   const forcedClaudeProfile = xtermFrame.getInputProfile('claude', { forceWrapperMouse: true });
   assert.equal(forcedClaudeProfile.wrapperMouse, true);
-  assert.equal(forcedClaudeProfile.mouseEnable, '\x1b[?1000h\x1b[?1006h');
+  assert.equal(forcedClaudeProfile.mouseEnable, '\x1b[?1002h\x1b[?1006h');
 
   // No second argument at all — normal claude sessions must keep their
   // existing behavior exactly as before (zero regression).
