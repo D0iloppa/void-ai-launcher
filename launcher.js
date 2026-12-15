@@ -304,6 +304,8 @@ async function launchTool(tool, mode, extraArgs = []) {
   const session = (mode && typeof mode === 'object' && mode.type === 'session') ? mode.session : null;
   const sessionName = session ? session.name : ((mode && typeof mode === 'string' && mode !== 'anon') ? mode : null);
   const sessionToolCommand = session ? session.toolCommand : null;
+  // 메뉴 종료 직후 raw/no-echo + launching 화면 즉시 — 아래 저장/기록/래퍼 준비 동안 키 echo(^[[B) 방지.
+  boot.begin('기록 저장 중', `launching ${tool.name}${sessionName ? ` [${sessionName}]` : ''}`);
   saveLast({ toolName: tool.name, isAnon, sessionName, sessionToolCommand, extraArgs });
   appendHistory({ toolName: tool.name, isAnon, sessionName, sessionToolCommand, extraArgs });
 
@@ -316,7 +318,9 @@ async function launchTool(tool, mode, extraArgs = []) {
     autoRecordVoidContextLaunch(sessionName, sessionToolCommand || tool.command);
   }
 
+  boot.step('세션 환경 준비 중');
   await runTool(tool, mode, c, config, extraArgs);
+  boot.end({ keepRaw: false });
 
   if (sessionName) {
     autoRecordVoidContextExit(sessionName);
