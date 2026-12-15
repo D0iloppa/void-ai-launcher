@@ -14,7 +14,11 @@ if (a.includes('status')) {
 } else {
   if (process.env.STUB_LOG) fs.appendFileSync(process.env.STUB_LOG, `login ${Date.now()}\n`);
   cp.spawnSync(process.env.BROWSER, ['https://auth.example/oauth?state=SECRET']);
-  const m = process.env.STUB_MODE || 'ok';
+  let m = process.env.STUB_MODE || 'ok';
+  if (m === 'late') { // 로그인 CLI 가 끝난 뒤에 BROWSER shim 을 다시 부르는 자식(같은 프로세스 그룹)을 남긴다
+    cp.spawn('sh', ['-c', 'sleep 1.5; "$BROWSER" https://late.example/x'], { stdio: 'ignore' }).unref();
+    m = 'ok';
+  }
   if (m === 'hang') setTimeout(() => {}, 60000);
   else if (m === 'fail') process.exit(1);
   else {
