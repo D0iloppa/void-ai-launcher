@@ -42,6 +42,12 @@ function launch(argv) {
 
 function main() {
   const argv = process.argv.slice(2);
+  // `void link serve --stdio` / `void link version` are run by ssh on the remote side of a link: no boot
+  // screen, no update check, no daemon autostart, no launcher.js — stdout must carry protocol frames only.
+  if (argv[0] === 'link' && (argv[1] === 'serve' || argv[1] === 'version')) {
+    require('./lib/link/serve').early(argv.slice(1));
+    return;
+  }
   const boot = require('./lib/bootScreen');
   if (argv.length === 0) boot.begin('업데이트 확인 중');
 
