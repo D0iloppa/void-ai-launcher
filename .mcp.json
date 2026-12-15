@@ -8,6 +8,10 @@
       "command": "node",
       "args": ["lib/voidDispatchMcp.js"]
     },
+    "void-browser": {
+      "command": "node",
+      "args": ["lib/voidBrowserMcp.js"]
+    },
     "void-notify": {
       "command": "node",
       "args": ["lib/voidNotifyMcp.js"]
