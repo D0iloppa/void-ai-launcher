@@ -305,7 +305,9 @@ async function launchTool(tool, mode, extraArgs = []) {
   const sessionName = session ? session.name : ((mode && typeof mode === 'string' && mode !== 'anon') ? mode : null);
   const sessionToolCommand = session ? session.toolCommand : null;
   // 메뉴 종료 직후 raw/no-echo + launching 화면 즉시 — 아래 저장/기록/래퍼 준비 동안 키 echo(^[[B) 방지.
+  require('./lib/launchTrace').start(`${sessionToolCommand || tool.command}:${sessionName || (isAnon ? 'anon' : '')}`);
   boot.begin('기록 저장 중', `launching ${tool.name}${sessionName ? ` [${sessionName}]` : ''}`);
+  boot.step('기록 저장 (last/history)');
   saveLast({ toolName: tool.name, isAnon, sessionName, sessionToolCommand, extraArgs });
   appendHistory({ toolName: tool.name, isAnon, sessionName, sessionToolCommand, extraArgs });
 
@@ -314,6 +316,7 @@ async function launchTool(tool, mode, extraArgs = []) {
   const titleSuffix = sessionName ? `[${sessionName}]` : (isAnon ? '[anon]' : '');
   setTermTitle(`void-${titleCli}${titleSuffix}`);
 
+  boot.step('void-context 기록');
   if (sessionName) {
     autoRecordVoidContextLaunch(sessionName, sessionToolCommand || tool.command);
   }
@@ -321,6 +324,7 @@ async function launchTool(tool, mode, extraArgs = []) {
   boot.step('세션 환경 준비 중');
   await runTool(tool, mode, c, config, extraArgs);
   boot.end({ keepRaw: false });
+  require('./lib/launchTrace').finish(); // 첫 출력 전에 끝난 경우(실패 등)에도 기록 마감 — 이미 마감됐으면 no-op
 
   if (sessionName) {
     autoRecordVoidContextExit(sessionName);
