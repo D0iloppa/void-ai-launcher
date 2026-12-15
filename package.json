@@ -15,6 +15,7 @@
     "lib/",
     "themes/",
     "scripts/",
+    "vendor/novnc/",
     "cmd_generator.js",
     "CLAUDE.md",
     "ONBOARDING.md"

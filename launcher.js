@@ -220,7 +220,7 @@ function getHelpText() {
     '  void notify-worker',
     '  void daemon <start|stop|status|restart>',
     '  void proxy <start|stop|status|restart>',
-    '  void browser <list|new|import|start|stop|debug|rm> [name]   (자세히: void browser help)',
+    '  void browser <list|new|import|start|view|stop|debug|rm> [name]   (자세히: void browser help)',
     '  void mcp <list|sync [--apply]>',
     '  void <tool> [args...] [--anon] [--browser <프로필>]',
     '',

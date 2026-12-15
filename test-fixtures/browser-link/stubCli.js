@@ -12,6 +12,7 @@ if (a.includes('status')) {
   if (kind === 'claude') console.log(JSON.stringify(t ? { loggedIn: true, email: emailOf(t) } : { loggedIn: false }));
   else { if (t) console.log('Logged in using ChatGPT'); else console.log('Not logged in'); process.exit(t ? 0 : 1); }
 } else {
+  if (process.env.STUB_LOG) fs.appendFileSync(process.env.STUB_LOG, `login ${Date.now()}\n`);
   cp.spawnSync(process.env.BROWSER, ['https://auth.example/oauth?state=SECRET']);
   const m = process.env.STUB_MODE || 'ok';
   if (m === 'hang') setTimeout(() => {}, 60000);
