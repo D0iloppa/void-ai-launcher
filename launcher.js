@@ -265,29 +265,25 @@ function printHelp() {
 // putContext 호출 자체를 건너뛴다(순수 판단 로직은 그 파일에 있고, 여기서는 실제 그래프 I/O +
 // 에러 스월로우만 담당한다).
 function autoRecordVoidContextLaunch(sessionName, toolCommand) {
-  try {
-    const voidContext = require('./lib/voidContext');
-    const { computeContextUpdate } = require('./lib/voidContextAutoRecord');
-    voidContext.initVoidContext();
-    const existingContext = voidContext.getContext(sessionName);
-    const update = computeContextUpdate({ toolCommand, existingContext, sessionName, workspace: process.cwd() });
-    if (update) voidContext.putContext(update);
-  } catch {
-    // fail-open: void-context 기록 실패는 launch 에 아무 영향도 주지 않는다.
-  }
+  spawnVoidContextRecorder(['launch', sessionName, toolCommand || '', process.cwd()]);
 }
 
-// 세션 종료 시각을 task_context 엔트리로 남기는 선택적 마커. launch 시점에 기록되지 않은
-// 세션(provider 미매핑 등으로 컨텍스트 노드 자체가 없는 경우)이면 조용히 건너뛴다. runTool
-// 이 이미 끝난 뒤 호출되므로 종료 흐름을 지연/차단하지 않으며, 여기서도 완전 fail-open.
+// 세션 종료 시각을 task_context 엔트리로 남기는 선택적 마커 — 역시 detached 자식이 처리(종료 지연 없음).
 function autoRecordVoidContextExit(sessionName) {
+  spawnVoidContextRecorder(['exit', sessionName]);
+}
+
+// void-context 기록은 동기 DB 호출(락이면 수 초 블로킹)이라 launcher 프로세스에서 직접 돌리지 않는다 —
+// 도구 실행/종료의 critical path 밖에서 별도 detached 프로세스로 fire-and-forget. 완전 fail-open.
+function spawnVoidContextRecorder(args) {
   try {
-    const voidContext = require('./lib/voidContext');
-    if (!voidContext.getContext(sessionName)) return;
-    voidContext.putTaskContext(sessionName, undefined, { event: 'exit', at: new Date().toISOString() });
-  } catch {
-    // fail-open: 종료 마커 기록 실패도 절대 표면화하지 않는다.
-  }
+    const child = require('child_process').spawn(process.execPath, [path.join(__dirname, 'lib', 'voidContextRecordCli.js'), ...args], {
+      detached: true, stdio: 'ignore', windowsHide: true,
+      timeout: 15000, // launch 기록은 부모가 오래 살아 있으므로 하드 타임아웃이 실제로 적용된다(exit 기록은 부모 종료와 함께 자식이 자체 완료)
+    });
+    child.on('error', () => {});
+    child.unref();
+  } catch { /* fail-open */ }
 }
 
 // 터미널 창/탭 타이틀을 OSC 로 설정한다. void 는 자식 CLI 출력을 @xterm/headless
