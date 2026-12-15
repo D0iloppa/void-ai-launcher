@@ -217,7 +217,7 @@ function getHelpText() {
     '  void proxy <start|stop|status|restart>',
     '  void browser <list|new|import|start|stop|debug|rm> [name]   (자세히: void browser help)',
     '  void mcp <list|sync [--apply]>',
-    '  void <tool> [args...] [--anon]',
+    '  void <tool> [args...] [--anon] [--browser <프로필>]',
     '',
     'Configured tools:',
     toolList,
@@ -296,7 +296,20 @@ function setTermTitle(title) {
 }
 
 // mode: false = 일반 | 'anon' = 익명 | string = 세션명
-async function launchTool(tool, mode, extraArgs = []) {
+// opts.browser: void browser 프로필 이름 — 이번 실행에 한해 헤드리스 브라우저 MCP 를 붙인다(opt-in, 기본 없음).
+async function launchTool(tool, mode, extraArgs = [], opts = {}) {
+  let attached = null;
+  if (opts.browser) {
+    const link = require('./lib/voidBrowserLink');
+    attached = await link.attach(opts.browser, tool.command, { io: opts.io || link.menuIo(ui) });
+    if (attached.abort) return;
+    if (attached.skip) attached = null;
+  }
+  try { await launchToolInner(tool, mode, extraArgs, attached ? attached.args : []); }
+  finally { if (attached) await attached.cleanup(); }
+}
+
+async function launchToolInner(tool, mode, extraArgs = [], attachArgs = []) {
   const isAnon = mode === 'anon';
   const session = (mode && typeof mode === 'object' && mode.type === 'session') ? mode.session : null;
   const sessionName = session ? session.name : ((mode && typeof mode === 'string' && mode !== 'anon') ? mode : null);
@@ -319,7 +332,7 @@ async function launchTool(tool, mode, extraArgs = []) {
   }
 
   boot.step('세션 환경 준비 중');
-  await runTool(tool, mode, c, config, extraArgs);
+  await runTool(tool, mode, c, config, [...extraArgs, ...attachArgs]); // attachArgs 는 임시 경로를 담으므로 history 에 넣지 않는다
   boot.end({ keepRaw: false });
   require('./lib/launchTrace').finish(); // 첫 출력 전에 끝난 경우(실패 등)에도 기록 마감 — 이미 마감됐으면 no-op
 
@@ -426,8 +439,11 @@ async function handleArgs(argv) {
         process.exit(1);
       }
       const isAnon = rest.includes('--anon') || rest.includes('-a');
-      const extraArgs = rest.filter(arg => arg !== '--anon' && arg !== '-a');
-      await launchTool(tool, isAnon ? 'anon' : false, extraArgs);
+      const bi = rest.indexOf('--browser'); // void <tool> --browser <프로필>
+      const browser = bi >= 0 ? rest[bi + 1] : null;
+      if (bi >= 0 && (!browser || browser.startsWith('-'))) { process.stderr.write(c.warn + '사용법: void <tool> --browser <프로필이름>\n' + c.RESET); process.exit(1); }
+      const extraArgs = rest.filter((arg, i) => arg !== '--anon' && arg !== '-a' && !(bi >= 0 && (i === bi || i === bi + 1)));
+      await launchTool(tool, isAnon ? 'anon' : false, extraArgs, browser ? { browser, io: require('./lib/voidBrowserLink').cliIo() } : {});
     }
   }
 }
@@ -1489,7 +1505,8 @@ async function showSessionLaunchMenu() {
 
   const session = toolSessions[Number(sessionSel.key) - 1];
   if (!session) return;
-  await launchTool(tool, { type: 'session', session });
+  const browser = await require('./lib/voidBrowserLink').pickLaunchBrowser(ui, session);
+  await launchTool(tool, { type: 'session', session }, [], browser ? { browser } : {});
 }
 
 // ── 개인비서 ──────────────────────────────────────────────
