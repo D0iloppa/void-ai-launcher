@@ -47,6 +47,11 @@ ui.setFrameConfig({
 });
 
 const argv = process.argv.slice(2);
+// Embedded hosts (such as Console's browser terminal) own lifecycle and
+// workspace persistence. Keep Void's interactive menu/tool choices, but do
+// not start background services or write automatic launcher telemetry.
+const embedded = argv.includes('--embedded');
+if (embedded) argv.splice(argv.indexOf('--embedded'), 1);
 const SESSION_CAPABLE_COMMANDS = new Set(['claude', 'codex', 'agy']);
 
 // ── --sudo 재실행 ─────────────────────────────────────────
@@ -68,7 +73,7 @@ if (argv.includes('--sudo')) {
 // 시작 시 자기 자신을 registry 에 등록하고, 죽은 프로세스의 흔적을 정리한다.
 // require 자체가 실패하거나 (모듈 누락 등) 파일시스템 문제가 있어도 launch 를
 // 절대 막아서는 안 되므로 전체를 try/catch 로 감싼다.
-try {
+if (!embedded) try {
   const messagingRegistry = require('./lib/messaging/registry');
   messagingRegistry.registerSelf();
   messagingRegistry.pruneRegistry();
@@ -327,7 +332,7 @@ async function launchToolInner(tool, mode, extraArgs = [], attachArgs = []) {
   setTermTitle(`void-${titleCli}${titleSuffix}`);
 
   boot.step('void-context 기록');
-  if (sessionName) {
+  if (!embedded && sessionName) {
     autoRecordVoidContextLaunch(sessionName, sessionToolCommand || tool.command);
   }
 
@@ -336,7 +341,7 @@ async function launchToolInner(tool, mode, extraArgs = [], attachArgs = []) {
   boot.end({ keepRaw: false });
   require('./lib/launchTrace').finish(); // 첫 출력 전에 끝난 경우(실패 등)에도 기록 마감 — 이미 마감됐으면 no-op
 
-  if (sessionName) {
+  if (!embedded && sessionName) {
     autoRecordVoidContextExit(sessionName);
   }
   setTermTitle('void');
@@ -2183,7 +2188,7 @@ async function showAssistantMenu() {
     }
 
     if (sel.key === 's') {
-      const DEFAULT_SKILLS_SRC = '/mnt/c/DEV/skills';
+      const DEFAULT_SKILLS_SRC = '/DEVELOP/DOIL/skills';
       const rawSrc = await ui.input(`스킬 소스 디렉토리 경로 (기본: ${DEFAULT_SKILLS_SRC}): `);
       if (rawSrc === null) continue;
       const src = rawSrc.trim() || DEFAULT_SKILLS_SRC;
@@ -2728,7 +2733,7 @@ async function showMainMenu() {
 // 동작상 주의: 이 모델 하에서 `void daemon stop` 은 "일시적(transient)" 이 된다 — 다음
 // `void` 실행이 곧바로 되살린다. 이것이 사용자가 요청한 "매 실행마다 깨우는(waker)" 의도된
 // 의미론이며, 이를 끄는 옵트아웃 플래그는 의도적으로 두지 않는다(범위 밖 / 과설계 방지).
-try {
+if (!embedded) try {
   const voidDaemon = require('./lib/voidDaemon');
   if (voidDaemon.shouldEnsureDaemon(argv[0])) {
     voidDaemon.ensureDaemonRunning();
@@ -2796,7 +2801,7 @@ main()
 // would still run its synchronous prefix (module load + warmUsageCache's sync
 // work) ahead of the first paint and block it, reproducing the original bug.
 // A short setTimeout comfortably past the 50ms tick avoids that race.
-setTimeout(() => {
+if (!embedded) setTimeout(() => {
   void_init().catch(() => {});
 }, 120);
 
@@ -2805,4 +2810,4 @@ setTimeout(() => {
 // 동기 작업(첫 tick은 intervalMs 이후에나 실행)이라 첫 렌더 타이밍에 영향 없음 —
 // void_init()처럼 setTimeout 으로 지연시킬 필요가 없다. 겹침 가드와 .unref()는
 // lib/usageWarmup.js 의 startUsagePolling() 내부에서 처리된다.
-require('./lib/usageWarmup').startUsagePolling(config);
+if (!embedded) require('./lib/usageWarmup').startUsagePolling(config);

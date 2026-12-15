@@ -12,6 +12,7 @@ config.json
 # 빌드 산출물 / 로컬 스크래치
 dist/
 _tmp/
+_ref/
 
 # 로컬 빌드/테스트용으로 내려받은 tmux 소스 (커밋 대상 아님)
 tmux-3.4.tar.gz

@@ -109,17 +109,17 @@ test('buildMcpConfig: 6종 전부 없으면 --mcp-config 자체가 안 붙는다
   assert.deepEqual(result, []);
 });
 
-test('resolveSkillsDir: VOID_SKILLS_DIR 오버라이드가 ~/.claude/skills 및 /mnt/c/DEV/skills 보다 우선한다', () => {
+test('resolveSkillsDir: VOID_SKILLS_DIR 오버라이드가 ~/.claude/skills 및 /DEVELOP/DOIL/skills 보다 우선한다', () => {
   const override = '/custom/skills-dir';
-  const existsSync = allExist([override, path.join(require('os').homedir(), '.claude', 'skills'), '/mnt/c/DEV/skills']);
+  const existsSync = allExist([override, path.join(require('os').homedir(), '.claude', 'skills'), '/DEVELOP/DOIL/skills']);
   const dir = resolveSkillsDir(existsSync, { VOID_SKILLS_DIR: override });
   assert.equal(dir, override);
 });
 
-test('skillsDirCandidates: VOID_SKILLS_DIR 미설정 시 ~/.claude/skills, /mnt/c/DEV/skills 순서', () => {
+test('skillsDirCandidates: VOID_SKILLS_DIR 미설정 시 ~/.claude/skills, /DEVELOP/DOIL/skills 순서', () => {
   const os = require('os');
   const candidates = skillsDirCandidates({});
-  assert.deepEqual(candidates, [path.join(os.homedir(), '.claude', 'skills'), '/mnt/c/DEV/skills']);
+  assert.deepEqual(candidates, [path.join(os.homedir(), '.claude', 'skills'), '/DEVELOP/DOIL/skills']);
 });
 
 test('resolveSkillsDir: 후보가 전부 없으면 null, 스킬 MCP 3종 전체가 빠진다', () => {
