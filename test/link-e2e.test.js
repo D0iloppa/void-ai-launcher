@@ -148,7 +148,7 @@ test('e2e: receiver without a usable message store — presence works, link says
   const mgr = startManager(A, B);
   await until(() => peersOnline(A, 'n'), 20000, 'connect');
   const peers = (await cli(A, ['peers'])).out;
-  assert.match(peers, /수신 저장소 없음/);
+  assert.match(peers, /상대가 메시지를 저장할 수 없음/);
   const r = await cli(A, ['send', `n/${B.id}`, '저장소 없는 곳으로'], { SEND_WAIT_MS: '1500' });
   assert.doesNotMatch(r.out, /✓ 전달됨/);
   assert.match(r.out, /대기열|ack/);
@@ -156,6 +156,11 @@ test('e2e: receiver without a usable message store — presence works, link says
   assert.match(test.out, /store=unavailable/);
   assert.match(test.out, /저장\/ack 되지 않고|저장소/);
   assert.strictEqual(fs.existsSync(B.db), false);
+  // the store-less side can still SEND: the other side stores and acks
+  await until(async () => (await cli(B, ['peers'])).out.includes(`src/${A.id}`), 10000, 'B sees A instance');
+  const rev = await cli(B, ['send', `src/${A.id}`, '저장소 없는 쪽에서 보냄']);
+  assert.match(rev.out, /✓ 전달됨/);
+  assert.strictEqual((await inbox(A)).some(m => m.body === '저장소 없는 쪽에서 보냄'), true);
   await mgr.stopAndWait();
 });
 

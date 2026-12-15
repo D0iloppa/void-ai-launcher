@@ -20,10 +20,12 @@ function pair(optA = {}, optB = {}) {
   return { a, b, start() { a.start(); b.start(); return this; } };
 }
 
-test('handshake: both ready, caps intersect, serve side emits the start marker first', async () => {
+test('handshake: both ready, presence is the intersection, msg is directional (can-store), serve side emits the start marker first', async () => {
   const p = pair({ caps: ['presence', 'msg'] }, { caps: ['presence'] }).start();
   assert.ok(await until(() => p.a.state === 'ready' && p.b.state === 'ready'));
-  assert.deepStrictEqual([...p.a.effectiveCaps], ['presence']);
+  assert.ok(p.a.effectiveCaps.has('presence'));
+  assert.strictEqual(p.a.peerCanReceive, false, 'b advertised no msg capability: a must not send messages to it');
+  assert.strictEqual(p.b.peerCanReceive, true, 'but b may send to a (a can store)');
   assert.strictEqual(p.a.peer.name, 'beta');
   assert.strictEqual(p.a.proto, 1);
   p.a.close('test'); await p.b.done;
