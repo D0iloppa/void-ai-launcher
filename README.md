@@ -102,7 +102,7 @@ void-persistent)와 **설정 및 이력**(History, VOID 설정, 토큰/세션 �
 - **세션 동기화** — 두 void 설치본 사이에서 네임드 세션 프로필 전체를 페어링 코드로 주고받습니다.
   기본은 LAN/VPN 직결 WebSocket(중계 서버 없음, AES-256-GCM 프레이밍)이고, 같은 네트워크가 아닐
   때를 위한 SSH 터널 경유 옵션도 있습니다.
-- **Orca 계정과 로그인 공유** — `void orca pull`(Orca 계정 → void 프로필, configDir 만 Orca 폴더로 지정·로그인 파일 복사 없음), `void orca push`(void 프로필 → Orca 에 없는 계정만 정식 `orca account add` 로 추가하고 그 프로필이 Orca 폴더를 쓰게 전환; Linux/macOS), `void orca status`(공유 중/따로 로그인/Orca에만/void에만 표). 대화형 터미널에서 계획 확인 후 실행하며, Orca 에서 계정을 지우면 공유 프로필도 로그인이 풀리고 void 에서 지워도 Orca 폴더는 남습니다. 대화 기록은 Orca 폴더 링크를 통해 기본 `~/.claude` 와 공유됩니다.
+- **Orca 계정과 로그인 공유** — `void orca pull`(Orca 계정 → void 프로필, configDir 만 Orca 폴더로 지정·로그인 파일 복사 없음), `void orca push`(void 프로필 → Orca 에 없는 계정만 정식 `orca account add` 로 추가하고 그 프로필이 Orca 폴더를 쓰게 전환; 실행 중인 세션이나 대화 기록이 있는 프로필은 건너뜀; Linux/macOS), `void orca status`(공유 중/따로 로그인/Orca에만/void에만 표). 대화형 터미널에서 계획 확인 후 실행하며, Orca 에서 계정을 지우면 공유 프로필도 로그인이 풀리고 void 에서 지워도 Orca 폴더는 남습니다. 대화 기록은 Orca 폴더 링크를 통해 기본 `~/.claude` 와 공유됩니다.
 - **로그인 파일 내보내기/가져오기/전달** — `void export`(zip, `<프로필>.credentials.json` + `manifest.json`, 0600), `void import <zip>`(신규/갱신/건너뜀 확인 후 반영, 만료가 더 늦은 기존 로그인은 보존, 이전 파일은 `.void-bak` 1개), `void sync export|import`(서로 다른 PC 사이 일회성 전달: 일회용 코드 + TLS-PSK(ECDHE-PSK-CHACHA20-POLY1305), 대화형 터미널에서만, 상주 서버/자동 동기화 없음). 이 파일만 있으면 해당 계정으로 로그인한 것과 같으니 공유하지 말고, 같은 로그인을 두 PC에서 함께 쓰면 토큰 갱신 때 한쪽이 로그아웃될 수 있습니다. macOS에서 Claude가 키체인을 쓰면 파일 반영이 적용되지 않을 수 있습니다(미확인).
 - **자체 업데이트** — 시작 시(옵션) 또는 `void update`로 git 기반 업데이트를 확인하고, 커밋되지
   않은 변경이 없을 때만 `git pull --ff-only`로 안전하게 적용합니다(hard-reset 없음).

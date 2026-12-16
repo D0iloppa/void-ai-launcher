@@ -148,7 +148,7 @@ test('push 성공: Orca 에 추가, 프로필은 Orca 폴더로 전환, 로그�
   try {
     const old = e.store.sessions()[0].configDir, src = path.join(old, '.credentials.json');
     const orig = fs.readFileSync(src);
-    fs.writeFileSync(path.join(old, 'projects', 'chat.jsonl'), 'history');
+    fs.writeFileSync(path.join(old, 'notes.txt'), 'history');
     const res = await O.push([], { run: e.run(), store: e.store, io: e.io(), log: e.log });
     assert.equal(res[0].status, 'moved', e.text());
     const now = e.accountsNow(); assert.equal(now.length, 2);
@@ -156,10 +156,10 @@ test('push 성공: Orca 에 추가, 프로필은 Orca 폴더로 전환, 로그�
     assert.equal(s.configDir, now[1].home); assert.equal(s.orca.shared, true); assert.equal(s.orca.previousConfigDir, old);
     assert.ok(fs.readFileSync(path.join(now[1].home, '.credentials.json')).equals(orig));
     assert.ok(!fs.existsSync(src), '이전 폴더에 로그인 사본이 남지 않음');
-    assert.equal(fs.readFileSync(path.join(old, 'projects', 'chat.jsonl'), 'utf8'), 'history');
+    assert.equal(fs.readFileSync(path.join(old, 'notes.txt'), 'utf8'), 'history');
     assert.deepEqual(e.leftovers(), [], '임시 claude 대역 폴더 삭제');
     const t = e.text(); assert.ok(!t.includes(TOK) && !t.includes('R-')); assert.ok(!/@e\.com/i.test(t));
-    assert.match(t, /configDir 이 새 Orca 폴더로 바뀌고/); assert.match(t, /대화 기록은 void 에서 보이지 않게/);
+    assert.match(t, /configDir 이 새 Orca 폴더로 바뀌고/); assert.match(t, /기본 ~\/\.claude 대화 기록이 보입니다/);
     // 다시 실행하면 공유 중이라 건너뜀
     e.out.length = 0;
     const again = await O.push([], { run: e.run(), store: e.store, io: e.io(), log: e.log });
@@ -249,4 +249,22 @@ test('CLI: 비대화형이면 pull/push 를 Orca 호출 전에 거부, status �
     r = spawnSync(process.execPath, [LAUNCHER, 'orca', 'status'], { cwd: e.home, env: { ...env, ORCA_CLI_COMMAND: path.join(e.root, 'missing') }, encoding: 'utf8', input: '' });
     assert.notEqual(r.status, 0); assert.match(r.stderr, /찾을 수 없습니다/);
   } finally { e.done(); }
+});
+
+test('push: 실행 중인 세션이나 대화 기록이 있는 프로필은 건너뛰고 아무것도 바꾸지 않음', { skip: !POSIX }, async () => {
+  const e = mkEnv([], [['hist', { email: 'h@e.com' }], ['busy', { email: 'b@e.com' }]]);
+  const [hist, busy] = e.store.sessions().map(s => s.configDir);
+  fs.mkdirSync(path.join(hist, 'projects', '-work')); fs.writeFileSync(path.join(hist, 'projects', '-work', 'a.jsonl'), 'x');
+  const linux = process.platform === 'linux'; // 실행 중 검사는 /proc 기반
+  const child = require('child_process').spawn(process.execPath, ['-e', 'console.log(1);setInterval(()=>{},1e3)'], { env: { ...process.env, CLAUDE_CONFIG_DIR: busy }, stdio: ['ignore', 'pipe', 'ignore'] });
+  try {
+    await new Promise(r => child.stdout.once('data', r));
+    const before = [e.snap(hist), e.snap(busy)];
+    const res = await O.push(linux ? [] : ['hist'], { run: e.run(), store: e.store, io: e.io(), log: e.log });
+    assert.ok(res.every(r => r.status === 'skipped'), JSON.stringify(res));
+    assert.match(e.text(), /대화 기록이 있음/);
+    if (linux) assert.match(e.text(), /실행 중인 claude/);
+    assert.deepEqual([e.snap(hist), e.snap(busy)], before);
+    assert.equal(e.accountsNow().length, 0);
+  } finally { child.kill(); e.done(); }
 });
