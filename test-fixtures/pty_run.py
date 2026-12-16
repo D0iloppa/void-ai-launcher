@@ -35,6 +35,6 @@ try:
     if p == 0:
         time.sleep(1); p, s = os.waitpid(pid, os.WNOHANG)
     if p == 0: os.kill(pid, 9); os.waitpid(pid, 0); status = 124
-    else: status = os.waitstatus_to_exitcode(s)
+    else: status = os.WEXITSTATUS(s) if os.WIFEXITED(s) else 128 + os.WTERMSIG(s)
 except ChildProcessError: status = 0
 sys.exit(status)
