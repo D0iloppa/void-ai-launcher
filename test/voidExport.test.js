@@ -49,7 +49,7 @@ test('여러 프로필·한글 이름·manifest·바이트 일치·0600·출력�
   if (POSIX) assert.equal(fs.statSync(out).mode & 0o777, 0o600);
   const py = pyList(out);
   if (py.status === 0) {
-    const rows = py.stdout.trim().split('\n').map(l => l.split(' '));
+    const rows = py.stdout.trim().split(/\r?\n/).map(l => l.split(' '));
     assert.deepEqual(rows.map(x => x[0]), [hex('a.credentials.json'), hex('한글 프로필.credentials.json'), hex('manifest.json')]);
     assert.ok(rows.every(x => x[1] === '2048' && x[2] === '0o100600'));
     assert.equal(rows[0][3], hex(`{"t":"${SECRET}"}`));

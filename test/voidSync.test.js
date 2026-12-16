@@ -191,3 +191,19 @@ for (const reverse of [false, true]) {
     if (POSIX) assert.equal(fs.statSync(path.join(B, '.claude-work', '.credentials.json')).mode & 0o777, 0o600);
   });
 }
+
+test('--ssh: 터널 안으로 연결해 왕복, 터널 실패/잘못된 사용은 거부', async () => {
+  // 실제 ssh 대신 -L local:host:remote 를 그대로 중계하는 스텁
+  const stub = "const [,l,h,r]=process.argv[process.argv.indexOf('-L')+1].split(':');require('net').createServer(c=>{const u=require('net').connect(+r,h);c.pipe(u);u.pipe(c);c.on('error',()=>{});u.on('error',()=>{})}).listen(+l,'127.0.0.1')";
+  const tunnelOpts = { command: process.execPath, prefixArgs: ['-e', stub, '--'] };
+  const A = mkStore([['work', cred(TOK, 100)]]), B = mkStore(); let code;
+  const got = new Promise(res => { code = res; });
+  const lp = S.cli(['import', '--listen', '--host', '127.0.0.1'], { store: B, io: yes(), log: m => { const x = /1회 연결\): ([0-9A-Z-]+)/.exec(m); if (x) code(x[1]); } });
+  const io = { ...yes(), askSecret: () => got };
+  await Promise.all([lp, S.cli(['export', '--connect', '--ssh', 'pc'], { store: A, io, log() {}, tunnelOpts })]);
+  assert.deepEqual(files(B), ['.claude-work']);
+  const c = S.encodeCode(Buffer.alloc(16), 9, ['127.0.0.1']), io2 = { ...yes(), askSecret: async () => c };
+  await assert.rejects(S.cli(['import', '--ssh', 'pc'], { store: B, io: io2, log() {}, tunnelOpts: { command: process.execPath, prefixArgs: ['-e', 'process.exit(255)', '--'] } }), /SSH 터널/);
+  await assert.rejects(S.cli(['import', '--ssh', '-oProxyCommand=x'], { store: B, io: io2, log() {} }), /--ssh 대상 형식/);
+  await assert.rejects(S.cli(['export', '--ssh', 'pc'], { store: A, io: io2, log() {} }), /입력하는 쪽/);
+});
