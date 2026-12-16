@@ -223,6 +223,7 @@ function getHelpText() {
     '  void daemon <start|stop|status|restart>',
     '  void proxy <start|stop|status|restart>',
     '  void browser <list|new|import|start|view|stop|debug|rm> [name]   (자세히: void browser help)',
+    '  void export [프로필...] [--out <경로>]   (프로필별 Claude 로그인 파일을 zip 하나로 — void export --help)',
     '  void mcp <list|sync [--apply]>',
     '  void <tool> [args...] [--anon] [--browser <프로필>]',
     '',
@@ -409,6 +410,10 @@ async function handleArgs(argv) {
     case 'browser': {
       const vb = require('./lib/voidBrowser');
       await vb.cli(rest).catch(e => { console.error(e.message); process.exitCode = 1; });
+      return;
+    }
+    case 'export': {
+      try { require('./lib/voidExport').cli(rest); } catch (e) { console.error(e.message); process.exitCode = 1; }
       return;
     }
     case 'proxy': {

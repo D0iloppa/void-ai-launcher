@@ -65,6 +65,7 @@ void host                  # 호스트 셸 실행
 void prompt                # Anthropic/OpenAI/Google 프롬프트 모드
 void tokens                # API 토큰 관리
 void sessions              # 네임드 세션 관리
+void export [프로필...]    # 프로필별 Claude 로그인 파일(.credentials.json)을 0600 zip 하나로 (--out <경로>, 도움말: void export --help)
 void update                # git 기반 자체 업데이트(뒤처져 있으면 즉시 pull --ff-only)
 ```
 
