@@ -251,7 +251,7 @@ test('CLI: 비대화형이면 pull/push 를 Orca 호출 전에 거부, status �
   } finally { e.done(); }
 });
 
-test('push: 실행 중인 세션이나 대화 기록이 있는 프로필은 건너뛰고 아무것도 바꾸지 않음', { skip: !POSIX }, async () => {
+test('push: 실행 중인 세션이나 대화 기록이 있는 프로필은 전환하지 않고 따로 로그인만 제안, 거절하면 그대로', { skip: !POSIX }, async () => {
   const e = mkEnv([], [['hist', { email: 'h@e.com' }], ['busy', { email: 'b@e.com' }]]);
   const [hist, busy] = e.store.sessions().map(s => s.configDir);
   fs.mkdirSync(path.join(hist, 'projects', '-work')); fs.writeFileSync(path.join(hist, 'projects', '-work', 'a.jsonl'), 'x');
@@ -260,11 +260,31 @@ test('push: 실행 중인 세션이나 대화 기록이 있는 프로필은 건�
   try {
     await new Promise(r => child.stdout.once('data', r));
     const before = [e.snap(hist), e.snap(busy)];
-    const res = await O.push(linux ? [] : ['hist'], { run: e.run(), store: e.store, io: e.io(), log: e.log });
-    assert.ok(res.every(r => r.status === 'skipped'), JSON.stringify(res));
+    const res = await O.push(linux ? [] : ['hist'], { run: e.run(), store: e.store, io: e.io(false), log: e.log });
+    assert.ok(res.every(r => r.status === 'declined'), JSON.stringify(res));
+    assert.deepEqual(e.calls().filter(c => c.includes('add')), []);
     assert.match(e.text(), /대화 기록이 있음/);
     if (linux) assert.match(e.text(), /실행 중인 claude/);
     assert.deepEqual([e.snap(hist), e.snap(busy)], before);
     assert.equal(e.accountsNow().length, 0);
   } finally { child.kill(); e.done(); }
+});
+
+test('push 따로 로그인: Orca 에 계정만 추가되고 void 프로필은 그대로. 다른 계정으로 로그인·취소는 실패로 알림', { skip: !POSIX }, async () => {
+  for (const [who, status, re] of [['H@e.com', 'added', /그대로/], ['other@e.com', 'failed', /다른 계정/], ['', 'failed', /추가되지 않음/]]) {
+    const e = mkEnv([], [['hist', { email: 'h@e.com' }]]);
+    try {
+      const prof = e.store.sessions()[0];
+      fs.mkdirSync(path.join(prof.configDir, 'projects', '-work')); fs.writeFileSync(path.join(prof.configDir, 'projects', '-work', 'a.jsonl'), 'x');
+      const bin = path.join(e.root, 'bin'); fs.mkdirSync(bin); // 사용자가 브라우저에서 로그인한 결과를 흉내 내는 claude
+      fs.writeFileSync(path.join(bin, 'claude'), who ? `#!/bin/sh\necho '${JSON.stringify({ oauthAccount: { emailAddress: who, organizationUuid: 'org-1' } })}' > "$CLAUDE_CONFIG_DIR/.claude.json"\necho '{}' > "$CLAUDE_CONFIG_DIR/.credentials.json"\n` : '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+      const before = e.snap(prof.configDir), base = e.run(), seen = [];
+      const run = (a, o = {}) => { if (a[1] === 'add') seen.push(o.interactive); return base(a, { env: { ...process.env, PATH: bin + path.delimiter + process.env.PATH } }); };
+      const [r] = await O.push([], { run, store: e.store, io: e.io(), log: e.log });
+      assert.equal(r.status, status, e.text()); assert.match(r.reason, re);
+      assert.deepEqual(seen, [true], '로그인은 터미널을 그대로 이어받아야 함');
+      assert.deepEqual(e.store.sessions(), [prof]); assert.deepEqual(e.snap(prof.configDir), before);
+      assert.ok(!e.text().includes(TOK));
+    } finally { e.done(); }
+  }
 });
