@@ -203,11 +203,13 @@ test('requiring lib/voidDaemon.js does not create a pidfile or start a loop', ()
 
 // ── shouldEnsureDaemon ───────────────────────────────────────────────────────────────────
 
-test('shouldEnsureDaemon: false only for daemon and notify-worker, true otherwise', () => {
+test('shouldEnsureDaemon: false only for daemon, notify-worker and one-shot login-file commands', () => {
   assert.equal(voidDaemon.shouldEnsureDaemon('daemon'), false);
   assert.equal(voidDaemon.shouldEnsureDaemon('DAEMON'), false, 'case-insensitive');
   assert.equal(voidDaemon.shouldEnsureDaemon('notify-worker'), false);
   assert.equal(voidDaemon.shouldEnsureDaemon('NOTIFY-WORKER'), false, 'case-insensitive');
+
+  for (const c of ['export', 'import', 'sync']) assert.equal(voidDaemon.shouldEnsureDaemon(c), false);
 
   assert.equal(voidDaemon.shouldEnsureDaemon(undefined), true, 'no args -> interactive menu');
   assert.equal(voidDaemon.shouldEnsureDaemon('prompt'), true);
