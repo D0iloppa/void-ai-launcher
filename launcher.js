@@ -226,6 +226,7 @@ function getHelpText() {
     '  void export [프로필...] [--out <경로>]   (프로필별 Claude 로그인 파일을 zip 하나로 — void export --help)',
     '  void import <zip> [--yes] [--force] [--with-default]   (void export 로 만든 zip 을 이 PC 프로필에 반영 — void import --help)',
     '  void sync <export|import> ...   (다른 PC 와 일회성 로그인 전달, 코드 페어링 — void sync --help)',
+    '  void orca <status|pull|push>   (같은 PC 의 Orca Claude 계정과 로그인 파일 하나를 공유 — void orca --help)',
     '  void mcp <list|sync [--apply]>',
     '  void <tool> [args...] [--anon] [--browser <프로필>]',
     '',
@@ -420,6 +421,10 @@ async function handleArgs(argv) {
     }
     case 'import': {
       try { await require('./lib/voidImport').cli(rest); } catch (e) { console.error(e.message); process.exitCode = 1; }
+      return;
+    }
+    case 'orca': {
+      try { await require('./lib/voidOrca').cli(rest); } catch (e) { console.error(e.message); process.exitCode = 1; }
       return;
     }
     case 'sync': {
