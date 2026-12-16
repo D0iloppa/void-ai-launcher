@@ -18,11 +18,22 @@ const skipChild = skip || (process.platform === 'win32' && 'child-owned mouse is
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const FIX = path.join(__dirname, '..', 'test-fixtures');
 
-async function session({ vpad = 1, wrapperMouse = false }) {
+async function session({ vpad = 1, wrapperMouse = false, asClaude = false }) {
   const log = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'void-mouse-')), 'stub.log');
-  const p = pty.spawn(process.execPath, [path.join(FIX, 'xterm-run.js'), process.execPath, path.join(FIX, 'mouse-stub.js')], {
+  const stub = path.join(FIX, 'mouse-stub.js');
+  let child = [process.execPath, stub];
+  const env = { ...process.env };
+  if (asClaude) { // the wrapper picks its mouse profile by command name
+    const dir = path.dirname(log);
+    fs.writeFileSync(path.join(dir, 'claude'), `#!/bin/sh\nexec "${process.execPath}" "${stub}"\n`, { mode: 0o755 });
+    fs.writeFileSync(path.join(dir, 'claude.cmd'), `@"${process.execPath}" "${stub}"\r\n`);
+    child = ['claude'];
+    const key = Object.keys(env).find(k => k.toUpperCase() === 'PATH'); // 'Path' on Windows; a second 'PATH' key would lose
+    env[key] = dir + path.delimiter + env[key];
+  }
+  const p = pty.spawn(process.execPath, [path.join(FIX, 'xterm-run.js'), ...child], {
     cwd: os.tmpdir(), cols: 80, rows: 24,
-    env: { ...process.env, MOUSE_STUB_LOG: log, VPAD: String(vpad), FORCE_WM: wrapperMouse ? '1' : '0' },
+    env: { ...env, MOUSE_STUB_LOG: log, VPAD: String(vpad), FORCE_WM: wrapperMouse ? '1' : '0' },
   });
   const outer = new Terminal({ cols: 80, rows: 24, allowProposedApi: true });
   let raw = '';
@@ -97,4 +108,20 @@ test('wrapper-owned selection (codex/agy): drag highlights and copies via OSC 52
     await s.send('\x1b[<0;9;6m');
     assert.deepEqual(osc52(s.raw()).length, 1);
   } finally { await s.close(); }
+});
+
+test('wheel over a full-screen claude with wrapper-owned mouse (Windows) pages claude; codex/agy get nothing', { skip }, async () => {
+  for (const asClaude of [true, false]) {
+    const s = await session({ wrapperMouse: true, asClaude });
+    try {
+      await s.send('\x1b[<64;5;5M');
+      await s.send('\x1b[<65;5;5M');
+      const keys = s.childLog().split('\n').filter(l => l.startsWith('"'));
+      // the request must really reach the outer terminal, and be undone on exit (ConPTY drops it outside raw mode)
+      assert.ok(s.raw().includes('\x1b[?1002h') && s.raw().includes('\x1b[?1006h'), 'mouse on reaches the terminal');
+      s.p.write('q'); await sleep(2500); // ConPTY reports the child's exit ~1s late
+      assert.ok(s.raw().includes('\x1b[?1002l'), 'mouse off reaches the terminal');
+      assert.deepEqual(keys, asClaude ? ['"\\u001b[5~"', '"\\u001b[6~"'] : []);
+    } finally { await s.close(); }
+  }
 });
