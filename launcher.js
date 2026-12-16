@@ -224,6 +224,8 @@ function getHelpText() {
     '  void proxy <start|stop|status|restart>',
     '  void browser <list|new|import|start|view|stop|debug|rm> [name]   (자세히: void browser help)',
     '  void export [프로필...] [--out <경로>]   (프로필별 Claude 로그인 파일을 zip 하나로 — void export --help)',
+    '  void import <zip> [--yes] [--force] [--with-default]   (void export 로 만든 zip 을 이 PC 프로필에 반영 — void import --help)',
+    '  void sync <export|import> ...   (다른 PC 와 일회성 로그인 전달, 코드 페어링 — void sync --help)',
     '  void mcp <list|sync [--apply]>',
     '  void <tool> [args...] [--anon] [--browser <프로필>]',
     '',
@@ -414,6 +416,14 @@ async function handleArgs(argv) {
     }
     case 'export': {
       try { require('./lib/voidExport').cli(rest); } catch (e) { console.error(e.message); process.exitCode = 1; }
+      return;
+    }
+    case 'import': {
+      try { await require('./lib/voidImport').cli(rest); } catch (e) { console.error(e.message); process.exitCode = 1; }
+      return;
+    }
+    case 'sync': {
+      try { await require('./lib/voidSync').cli(rest); } catch (e) { console.error(e.message); process.exitCode = 1; }
       return;
     }
     case 'proxy': {

@@ -28,13 +28,15 @@ function setup(sessions) {
 const run = (home, args, cwd = home) => spawnSync(process.execPath, [LAUNCHER, 'export', ...args], {
   cwd, encoding: 'utf8', env: { ...process.env, HOME: home, USERPROFILE: home, XDG_CONFIG_HOME: path.join(home, '.config') },
 });
-const pyList = (zip) => spawnSync('python3', ['-I', '-c', `
+// 이름·내용 모두 hex 로 출력해 콘솔 인코딩(cp949 등)에 영향받지 않게 한다.
+const pyList = (zip) => spawnSync('python3', ['-X', 'utf8', '-I', '-c', `
 import zipfile,sys
 z=zipfile.ZipFile(sys.argv[1]); assert z.testzip() is None
-for i in z.infolist(): print(i.filename, i.flag_bits&0x800, oct(i.external_attr>>16), z.read(i.filename).hex())
+for i in z.infolist(): print(i.filename.encode('utf-8').hex(), i.flag_bits&0x800, oct(i.external_attr>>16), z.read(i.filename).hex())
 `, zip], { encoding: 'utf8' });
+const hex = (x) => Buffer.from(x).toString('hex');
 
-test('여러 프로필·한글 이름·바이트 일치·0600·출력에 비밀 없음', () => {
+test('여러 프로필·한글 이름·manifest·바이트 일치·0600·출력에 비밀 없음', () => {
   const bin = Buffer.from([0, 255, 10, 13, 0x7b, 0x7d]);
   const home = setup([['a', `{"t":"${SECRET}"}`], ['한글 프로필', bin], ['none', null], ['tok', null, { tokenService: 'x', tokenAlias: 'y' }]]);
   const out = path.join(home, 'o.zip');
@@ -48,13 +50,15 @@ test('여러 프로필·한글 이름·바이트 일치·0600·출력에 비밀 
   const py = pyList(out);
   if (py.status === 0) {
     const rows = py.stdout.trim().split('\n').map(l => l.split(' '));
-    assert.deepEqual(rows.map(x => x[0]), ['a/.credentials.json', '한글']); // 공백 split 이라 한글 이름은 앞부분만 비교
-    assert.equal(rows[0][1], '2048');
-    assert.equal(rows[0][2], '0o100600');
-    assert.equal(rows[0][rows[0].length - 1], Buffer.from(`{"t":"${SECRET}"}`).toString('hex'));
-    assert.equal(rows[rows.length - 1][rows[rows.length - 1].length - 1], bin.toString('hex'));
+    assert.deepEqual(rows.map(x => x[0]), [hex('a.credentials.json'), hex('한글 프로필.credentials.json'), hex('manifest.json')]);
+    assert.ok(rows.every(x => x[1] === '2048' && x[2] === '0o100600'));
+    assert.equal(rows[0][3], hex(`{"t":"${SECRET}"}`));
+    assert.equal(rows[1][3], bin.toString('hex'));
+    const m = JSON.parse(Buffer.from(rows[2][3], 'hex').toString('utf8'));
+    assert.deepEqual(m, { format: 'void-credentials', version: 1, tool: 'claude', profiles: [{ file: 'a.credentials.json', name: 'a' }, { file: '한글 프로필.credentials.json', name: '한글 프로필' }] });
+    assert.ok(!JSON.stringify(m).includes(home)); // 경로 없음
   }
-  const un = spawnSync('unzip', ['-p', out, '한글 프로필/.credentials.json']);
+  const un = spawnSync('unzip', ['-p', out, '한글 프로필.credentials.json']);
   if (un.status === 0) assert.deepEqual(un.stdout, bin);
 });
 
@@ -72,7 +76,20 @@ test('이름 안전 처리와 충돌 구분, 일부 프로필 지정 + 없는 �
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout, /ghost — 등록되지 않은/);
   const z = fs.readFileSync(out);
-  assert.ok(z.includes('p1/.credentials.json') && !z.includes('p2/'));
+  assert.ok(z.includes('p1.credentials.json') && !z.includes('p2.credentials'));
+});
+
+test('기본 로그인(~/.claude)은 기본 제외·안내, --with-default 면 포함하고 manifest 에 표시', () => {
+  const home = setup([['a', 'x']]);
+  fs.mkdirSync(path.join(home, '.claude'));
+  fs.writeFileSync(path.join(home, '.claude', '.credentials.json'), 'DEF');
+  const r = run(home, ['--out', path.join(home, 'o1.zip')]);
+  assert.match(r.stdout, /기본 로그인\) — 제외됨 — 포함하려면 --with-default/);
+  assert.ok(!fs.readFileSync(path.join(home, 'o1.zip')).includes('DEF'));
+  const r2 = run(home, ['--with-default', '--out', path.join(home, 'o2.zip')]);
+  assert.equal(r2.status, 0, r2.stderr);
+  const z = fs.readFileSync(path.join(home, 'o2.zip'));
+  assert.ok(z.includes('"default": true') && z.includes('DEF'));
 });
 
 test('같은 폴더를 쓰는 프로필은 한 번만', () => {
