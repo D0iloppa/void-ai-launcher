@@ -230,6 +230,7 @@ function getHelpText() {
     '  void orca <status|pull|push>   (같은 PC 의 Orca Claude 계정과 로그인 파일 하나를 공유 — void orca --help)',
     '  void mcp <list|sync [--apply]>',
     '  void <tool> [args...] [--anon] [--browser <프로필>]',
+    '  void <tool> --profile <세션> [--resume <id>] [args...]   (메뉴 없이 그 프로필로 직행)',
     '',
     'Configured tools:',
     toolList,
@@ -345,7 +346,7 @@ async function launchToolInner(tool, mode, extraArgs = [], attachArgs = []) {
   }
 
   boot.step('세션 환경 준비 중');
-  await runTool(tool, mode, c, config, [...extraArgs, ...attachArgs]); // attachArgs 는 임시 경로를 담으므로 history 에 넣지 않는다
+  await runTool(tool, mode, c, config, [...extraArgs, ...attachArgs], extraArgs); // attachArgs 는 임시 경로를 담으므로 history 에 넣지 않는다
   boot.end({ keepRaw: false });
   require('./lib/launchTrace').finish(); // 첫 출력 전에 끝난 경우(실패 등)에도 기록 마감 — 이미 마감됐으면 no-op
 
@@ -359,7 +360,8 @@ async function launchToolInner(tool, mode, extraArgs = [], attachArgs = []) {
 // ── args 직행 ─────────────────────────────────────────────
 
 async function handleArgs(argv) {
-  const [cmd, ...rest] = argv;
+  const [cmd, ...restArgs] = argv;
+  let rest = restArgs;
 
   if (!cmd || cmd === '--help' || cmd === '-h' || cmd === 'help') {
     printHelp();
@@ -477,12 +479,26 @@ async function handleArgs(argv) {
         process.stderr.write(c.warn + `오류: '${cmd}' 를 찾을 수 없습니다.\n` + c.RESET);
         process.exit(1);
       }
+      // void <tool> --profile <이름> [--resume <id> ...]: 메뉴 없이 그 네임드 세션 프로필로 직행(--profile 만 void 가 소비, 나머지는 도구로 통과).
+      const pa = require('./lib/voidReboot').parseProfileArg(rest);
+      if (pa.error) { process.stderr.write(c.warn + '사용법: void <tool> --profile <프로필이름> [도구 인자...]\n' + c.RESET); process.exit(1); }
+      let profileSession = null;
+      if (pa.profile) {
+        profileSession = require('./lib/storage').getSession(pa.profile, tool.command);
+        if (!profileSession) {
+          const names = require('./lib/storage').getSessions().filter(s => (s.toolCommand || 'claude') === tool.command).map(s => s.name);
+          process.stderr.write(c.warn + `오류: ${tool.command} 프로필 '${pa.profile}' 이 없습니다.${names.length ? ' (있는 프로필: ' + names.join(', ') + ')' : ''}\n` + c.RESET);
+          process.exit(1);
+        }
+        if (pa.rest.includes('--anon') || pa.rest.includes('-a')) { process.stderr.write(c.warn + '오류: --profile 과 --anon 은 함께 쓸 수 없습니다.\n' + c.RESET); process.exit(1); }
+        rest = pa.rest;
+      }
       const isAnon = rest.includes('--anon') || rest.includes('-a');
       const bi = rest.indexOf('--browser'); // void <tool> --browser <프로필>
       const browser = bi >= 0 ? rest[bi + 1] : null;
       if (bi >= 0 && (!browser || browser.startsWith('-'))) { process.stderr.write(c.warn + '사용법: void <tool> --browser <프로필이름>\n' + c.RESET); process.exit(1); }
       const extraArgs = rest.filter((arg, i) => arg !== '--anon' && arg !== '-a' && !(bi >= 0 && (i === bi || i === bi + 1)));
-      await launchTool(tool, isAnon ? 'anon' : false, extraArgs, browser ? { browser, io: require('./lib/voidBrowserLink').cliIo() } : {});
+      await launchTool(tool, profileSession ? { type: 'session', session: profileSession } : isAnon ? 'anon' : false, extraArgs, browser ? { browser, io: require('./lib/voidBrowserLink').cliIo() } : {});
     }
   }
 }
@@ -621,6 +637,12 @@ async function runDaemonForeground(voidDaemon) {
       shouldStop: () => stopRequested,
       pollMs: dobisBridge.pollMsFromEnv(),
       workerFn: () => dobisBridge.pollOnce(),
+    }),
+    // void 재기동 "a": 요청 파일이 있을 때만 레지스트리의 재기동 가능 claude void 들에 신호만 보낸다(명령은 저장하지 않는다). 파일이 없으면 readdir 한 번뿐.
+    voidDaemon.runLoop({
+      shouldStop: () => stopRequested,
+      pollMs: 1000,
+      workerFn: () => { const VR = require('./lib/voidReboot'); const base = require('./lib/storage').storageDir(); if (fs.existsSync(path.join(base, 'reboot-requests'))) VR.processRequests(base, require('./lib/messaging/registry').listPeers({ includeSelf: true })); },
     }),
     // void link: 켜진 링크마다 ssh 로 dial 해 연결 유지(자체 backoff, 실패는 상태 변화만 로그). fail-open.
     Promise.resolve().then(() => require('./lib/link/manager').runManager({ shouldStop: () => stopRequested, log: (...a) => console.error(...a) })).catch(() => {}),

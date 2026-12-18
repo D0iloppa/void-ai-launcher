@@ -89,3 +89,17 @@ with that account. Its organization's admins may be able to read it.` 동의를 
 ## 테스트
 
 `node --test test/sessionStore.test.js test/sessionSwitch.test.js` — 세션 id 규칙, 인자 처리, 우선순위/한도/상한, 마이그레이션 병합(충돌·멱등·되돌리기). 임시 폴더만 사용합니다.
+
+## 재기동 (컨트롤 패널 R) — void 자체를 새 코드로 다시 띄우기
+
+업데이트 뒤에 void 프로세스마다 손으로 다시 띄우고 프로필·resume 대상을 고르던 일을 없앱니다. `void <tool> --profile <세션> [--resume <id>] [인자...]` 로 메뉴 없이 그 프로필에 직행하고(`--profile` 만 void 가 소비, 나머지는 claude 로 통과; 없는 프로필은 메뉴 대신 오류), 패널 **R** 은 이 명령으로 void 를 다시 띄웁니다.
+
+```
+R: 재기동 — Enter: 이 프로세스 · a: 모든 void · Esc: 취소
+```
+
+- **구조**: `bootstrap.js` 가 launcher 를 자식으로 띄우는 감독 루프(`lib/voidReboot.js` `supervise`)를 돕니다. 자식은 프로세스마다 고유한 재기동 파일 경로(`storageDir()/restart/restart-<pid>-<랜덤>.json`, env `VOID_RESTART_FILE`+`VOID_RESTART_PARENT`)를 받고, R 에서 `{tool, profile, sessionId, args, cwd}` 를 쓰고 종료코드 **75** 로 끝납니다. 부모는 파일을 읽고 지운 뒤 같은 터미널에서 새 launcher(새 코드)를 띄웁니다. 그 밖의 종료코드는 그대로 종료. 프로세스 트리마다 파일이 따로라 동시 재기동이 섞이지 않습니다. `bootstrap.js`/`lib/voidReboot.js` 자체는 재기동되지 않으므로 이 둘을 고친 업데이트는 한 번 수동 재시작이 필요합니다. bootstrap 없이 `node launcher.js` 로 직접 띄운 경우 R 은 나타나지 않습니다.
+- **저장되는 명령**: 현재 프로필(hard 전환 뒤면 바뀐 쪽)·세션 id(위 "세션 id 규칙", `/clear` 반영)·처음 받은 추가 인자(옛 `--resume/--session-id/--continue` 제외)·cwd. 첫 메시지 전이라 대화 파일이 없으면 같은 프로필의 새 세션으로 시작합니다. `--browser` 로 붙인 임시 브라우저는 다시 붙이지 않습니다.
+- **Enter**: 이 프로세스만. claude 가 응답 중이면 끊지 않고 끝날 때까지 기다리며 하단 바에 "재기동 대기 중" 이 뜹니다(R 을 다시 누르면 취소).
+- **a**: 요청 파일을 쓰면 `void daemon` 이 레지스트리의 재기동 가능 claude void 들에 SIGUSR2 만 보냅니다(명령은 데몬이 저장하지 않음). 각 void 가 자기 힘으로 위 흐름(자기 idle 을 기다렸다 재기동)을 탑니다. codex/agy·프로필 없는 claude 는 건너뛰고 결과 줄에 "건너뜀: …" 으로 나옵니다. 데몬이 6초 안에 답하지 않으면(꺼져 있거나 이 기능 이전의 옛 데몬) `void daemon restart` 안내가 뜹니다.
+- 테스트: `node --test test/voidReboot.test.js`.

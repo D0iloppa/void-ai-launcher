@@ -36,8 +36,13 @@ function promptSync(question) {
 const askYesNo = question => /^y(es)?$/i.test(promptSync(question));
 
 function launch(argv) {
-  const res = spawnSync(process.execPath, [path.join(DIR, 'launcher.js'), ...argv], { stdio: 'inherit' });
-  process.exit(res.status ?? 0);
+  // 재기동(컨트롤 패널 R): launcher 가 RESTART_CODE 로 끝나면 같은 터미널에서 새 launcher(=새 코드)를 띄운다.
+  // 이 파일은 재기동되지 않는다 — bootstrap.js / lib/voidReboot.js 자체를 고쳤다면 한 번은 수동으로 다시 띄워야 한다.
+  let base = null, R = null;
+  try { base = require('./lib/storage').storageDir(); R = require('./lib/voidReboot'); } catch {}
+  const run = (a, o) => spawnSync(process.execPath, [path.join(DIR, 'launcher.js'), ...a], { stdio: 'inherit', ...o }).status;
+  if (!R) process.exit(run(argv) ?? 0);
+  process.exit(R.supervise(argv, { spawn: run, base }));
 }
 
 function main() {
