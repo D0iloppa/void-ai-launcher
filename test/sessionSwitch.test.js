@@ -173,3 +173,74 @@ test('notifyConsentWait: 켜져 있고 채널이 있을 때만 한 건 큐잉, �
   assert.equal(X.notifyConsentWait('x', { notify: true }, { listChannels: () => { throw new Error('boom'); } }), false);
   assert.equal(sent.length, 1);
 });
+
+// ── soft: 로그인 뷰 ──
+function softFixture() {
+  const root = mk(), dirs = {};
+  for (const n of ['a', 'b', 'c']) { dirs[n] = path.join(root, n); fs.mkdirSync(dirs[n]); }
+  for (const n of ['a', 'b']) fs.writeFileSync(path.join(dirs[n], '.credentials.json'), JSON.stringify({ claudeAiOauth: { accessToken: 'fake-' + n } }));
+  const shared = path.join(root, 'shared'); fs.mkdirSync(shared);
+  for (const n of Object.keys(dirs)) fs.symlinkSync(shared, path.join(dirs[n], 'projects'), 'dir');
+  const sessions = ['a', 'b', 'c'].map(n => ({ name: n, toolCommand: 'claude', configDir: dirs[n] }));
+  return { root, dirs, sessions };
+}
+const credOf = (view) => JSON.parse(fs.readFileSync(path.join(view, '.credentials.json'), 'utf8')).claudeAiOauth.accessToken;
+
+test('로그인 뷰: 만들기·원자 교체·지우기 — 대상 폴더는 건드리지 않는다, 죽은 pid 의 뷰는 정리', () => {
+  const { root, dirs } = softFixture();
+  const base = path.join(root, 'views'); fs.mkdirSync(base);
+  fs.symlinkSync(dirs.a, path.join(base, '999999999-dead'), 'dir'); // 없는 pid
+  const v = X.createLoginView(dirs.a, base);
+  assert.equal(fs.existsSync(path.join(base, '999999999-dead')), false);
+  assert.equal(credOf(v), 'fake-a');
+  X.pointLoginView(v, dirs.b);
+  assert.equal(credOf(v), 'fake-b');
+  // 뷰를 통한 temp+rename 쓰기(claude 의 갱신 방식)는 진짜 로그인 폴더 안에서 일어나고 뷰는 링크로 남는다
+  fs.writeFileSync(path.join(v, '.credentials.json.tmp'), JSON.stringify({ claudeAiOauth: { accessToken: 'fake-b2' } }));
+  fs.renameSync(path.join(v, '.credentials.json.tmp'), path.join(v, '.credentials.json'));
+  assert.equal(fs.lstatSync(v).isSymbolicLink(), true);
+  assert.equal(credOf(dirs.b), 'fake-b2');
+  assert.equal(credOf(dirs.a), 'fake-a');
+  X.removeLoginView(v);
+  assert.equal(fs.existsSync(v), false);
+  assert.equal(credOf(dirs.b), 'fake-b2');
+});
+
+test('soft: 로그인만 바뀌고 프로필·바인딩은 그대로, 기본 로그인 복귀, hard 는 override 를 푼다', { skip: !X.softSupported() }, () => {
+  const { root, dirs, sessions } = softFixture();
+  const view = X.createLoginView(dirs.a, path.join(root, 'views'));
+  const sessCopy = JSON.stringify(sessions);
+  const sw = X.createSwitcher({ tool: {}, baseArgs: [], current: 'a', loginView: view, sessions: () => sessions, usageOf: () => null, config: () => ({}),
+    labelFor: (n, l) => `[${n}${l !== n ? ' · 로그인 ' + l : ''}]`, makeEnv: () => ({}), cwd: root });
+  let t = sw.targets();
+  const row = (n) => t.find(x => x.name === n);
+  assert.equal(row('a').softOk, false); assert.equal(row('a').softReason, '현재 로그인');
+  assert.equal(row('b').softOk, true);
+  assert.equal(row('c').softOk, false); assert.equal(row('c').softReason, '로그인 없음');
+  const r = sw.soft('b');
+  assert.equal(r.label, '[a · 로그인 b]');
+  assert.equal(sw.current, 'a'); assert.equal(sw.login, 'b');
+  assert.equal(credOf(view), 'fake-b');
+  assert.equal(JSON.stringify(sessions), sessCopy); // 바인딩(세션 레코드)은 저장·변경하지 않는다
+  assert.deepEqual({ p: sw.rebootState().profile, l: sw.rebootState().login }, { p: 'a', l: 'b' }); // R 은 override 를 넘긴다
+  t = sw.targets();
+  assert.equal(row('a').softOk, true); // 현재 프로필 줄 = 기본 로그인으로 복귀
+  assert.equal(row('b').softOk, false);
+  sw.soft('a');
+  assert.equal(sw.label(), '[a]'); assert.equal(credOf(view), 'fake-a');
+  sw.soft('b');
+  const p = sw.prepare('b');
+  assert.ok(p);
+  assert.equal(sw.current, 'b'); assert.equal(sw.login, 'b'); assert.equal(p.label, '[b]');
+  assert.equal(credOf(view), 'fake-b');
+});
+
+test('soft 불가: 로그인 뷰 없음 / 토큰 연결 세션', () => {
+  const { sessions } = softFixture();
+  const sw = X.createSwitcher({ tool: {}, baseArgs: [], current: 'a', sessions: () => sessions, usageOf: () => null, config: () => ({}), labelFor: () => '' });
+  assert.equal(sw.targets().every(x => !x.softOk), true);
+  assert.equal(sw.soft('b'), null);
+  const linked = sessions.map(s => s.name === 'a' ? { ...s, tokenService: 'anthropic', tokenAlias: 'x' } : s);
+  const sw2 = X.createSwitcher({ tool: {}, baseArgs: [], current: 'a', loginView: '/nonexistent', sessions: () => linked, usageOf: () => null, config: () => ({}), labelFor: () => '' });
+  assert.equal(sw2.targets().find(x => x.name === 'b').softReason, '토큰 연결 세션');
+});

@@ -231,6 +231,7 @@ function getHelpText() {
     '  void mcp <list|sync [--apply]>',
     '  void <tool> [args...] [--anon] [--browser <프로필>]',
     '  void <tool> --profile <세션> [--resume <id>] [args...]   (메뉴 없이 그 프로필로 직행)',
+    '  void <tool> --profile <세션> --login <프로필> ...         (이 실행만 다른 프로필의 로그인 사용 — soft, 저장 안 함)',
     '',
     'Configured tools:',
     toolList,
@@ -492,13 +493,13 @@ async function handleArgs(argv) {
         }
         if (pa.rest.includes('--anon') || pa.rest.includes('-a')) { process.stderr.write(c.warn + '오류: --profile 과 --anon 은 함께 쓸 수 없습니다.\n' + c.RESET); process.exit(1); }
         rest = pa.rest;
-      }
+      } else if (pa.login) { process.stderr.write(c.warn + '오류: --login 은 --profile 과 함께 씁니다.\n' + c.RESET); process.exit(1); }
       const isAnon = rest.includes('--anon') || rest.includes('-a');
       const bi = rest.indexOf('--browser'); // void <tool> --browser <프로필>
       const browser = bi >= 0 ? rest[bi + 1] : null;
       if (bi >= 0 && (!browser || browser.startsWith('-'))) { process.stderr.write(c.warn + '사용법: void <tool> --browser <프로필이름>\n' + c.RESET); process.exit(1); }
       const extraArgs = rest.filter((arg, i) => arg !== '--anon' && arg !== '-a' && !(bi >= 0 && (i === bi || i === bi + 1)));
-      await launchTool(tool, profileSession ? { type: 'session', session: profileSession } : isAnon ? 'anon' : false, extraArgs, browser ? { browser, io: require('./lib/voidBrowserLink').cliIo() } : {});
+      await launchTool(tool, profileSession ? { type: 'session', session: profileSession, login: pa.login } : isAnon ? 'anon' : false, extraArgs, browser ? { browser, io: require('./lib/voidBrowserLink').cliIo() } : {});
     }
   }
 }
