@@ -43,40 +43,10 @@ S 를 누르면 패널 줄이 한 줄 선택기가 됩니다(별도 대상 선�
 
 - **←/→**: 대상 변경. 목록은 같은 도구(claude)의 프로필을 이름 오름차순으로 정렬한 뒤 **현재 프로필만 맨 끝**으로 옮긴 것이고, 처음 선택은 첫 항목(현재가 아닌 프로필)입니다. 끝에서 →는 처음으로, 처음에서 ←는 끝으로 순환합니다. 현재 프로필은 흐리게 보이며 그 위에서 2 를 누르면 전환하지 않고 "현재 세션" 알림만 뜹니다. 다른 프로필이 없으면 "전환할 프로필 없음"입니다.
 - 선택기가 열려 있는 동안 상단 바의 S/W 사용량 자리는 **선택된 대상**의 사용량(기존 usageMeter 캐시)을 보여 주고, 모르면 "S/W 확인 불가"입니다. 패널을 닫거나 전환이 끝나면 현재 프로필 표시로 돌아갑니다.
-- **1: soft — 이 세션의 로그인만 교체 (프로세스 유지)**: 아래 "로그인 바인딩과 soft 전환". 다른 로그인이면 한 번 확인(Enter)하고, 현재 프로필 줄(override 중일 때 "기본 로그인으로")은 확인 없이 복귀합니다.
+- **1: soft — 로그인만 교체**: 지금 프로필 환경(설정·MCP·브라우저 등)은 두고 로그인 id 만 바꿔 resume. *다음 업데이트(실행 프로필→로그인 바인딩)에서 구현합니다. 지금은 흐리게 표시되고 누르면 "다음 업데이트" 알림만 뜹니다.*
 - **2: hard — 프로세스 교체**: 확인 없이 선택된 대상으로 바로 전환합니다(claude 가 응답 중일 때만 한 번 확인하고 ESC 로 중단 후 전환). 지금 프로필의 claude 를 끝내고 대상 프로필의 `CLAUDE_CONFIG_DIR` 로 같은 cwd, 원래 인자(옛 `--resume/--continue/--session-id` 제외)에 `--resume <세션id>` 를 붙여 같은 PTY 에서 다시 띄웁니다. 상단 바의 프로필 이름과 사용량이 바뀝니다. **자동 전환도 hard 를 씁니다.**
 
 저장소를 공유하지 않거나 로그인이 없는 프로필은 사유와 함께 선택할 수 없습니다. 대상 프로필 `.claude.json` 에 이 cwd 의 폴더 신뢰가 없으면 현재 프로필의 신뢰 표시(`hasTrustDialogAccepted`) 한 필드만 옮겨 심습니다.
-
-## 로그인 바인딩과 soft 전환
-
-**경계**: 실행 프로필(`CLAUDE_CONFIG_DIR` — 설정·hooks·MCP·`.claude.json`·대화 링크)과 로그인(`.credentials.json` 이 있는 폴더)을 따로 봅니다.
-실행 프로필은 기본 로그인에 바인딩되며, 기본 바인딩은 **자기 폴더**입니다(저장 필드 없음 → 기존 프로필은 마이그레이션 없이 그대로).
-
-**장치 — 로그인 뷰**: Claude Code 는 `CLAUDE_SECURESTORAGE_CONFIG_DIR` 가 있으면 로그인을 그 폴더에서 읽고 씁니다(문서화되지 않은 변수, 2.1.352 에서 실측).
-void 는 공유 저장소를 쓰는 claude 네임드 세션(Linux)마다 `storageDir()/login-views/<pid>-<랜덤>` 디렉터리 심링크를 만들어 이 변수로 넘깁니다. 처음엔 자기 프로필 폴더를 가리키므로 동작은 이전과 같습니다.
-로그인 파일은 **복사하지 않습니다**. 갱신(temp 파일 → rename)과 `.oauth_refresh.lock` 이 심링크를 따라 진짜 로그인 폴더 안에서 일어나므로, 그 로그인을 쓰는 다른 프로세스와 갱신 토큰이 어긋나지 않습니다
-(단일 파일 심링크는 rename 에 깨지지만 디렉터리 링크는 유지됩니다 — `test/sessionSwitch.test.js` 의 로그인 뷰 시험).
-void 가 끝나면 뷰를 지우고, 신호로 죽어 남은 뷰는 다음 실행 때 pid 가 죽은 것만 정리합니다(링크만, 대상은 안 건드림).
-
-**soft = 무중단**: S → 대상 → 1 → Enter 면 뷰를 대상 프로필의 로그인 폴더로 원자 교체(새 링크 → rename)합니다. claude 프로세스·프로필·대화는 그대로이고 **다음 요청부터** 대상 로그인을 씁니다. 실측 근거(가짜 키·임시 폴더·로컬 가짜 API 서버):
-
-| 확인한 것 | 결과 |
-|---|---|
-| 실행 중 claude 가 `.credentials.json` 을 언제 다시 읽나 | 요청마다 파일 mtime 을 보고 바뀌었으면 다시 읽음. mtime 이 같으면 캐시 사용, 그 토큰이 401 이면 디스크에서 다시 읽어 재시도 |
-| `CLAUDE_SECURESTORAGE_CONFIG_DIR` | 로그인만 그 폴더에서 읽음(설정·대화는 `CLAUDE_CONFIG_DIR`). 실행 중 바꿀 수 없는 env 지만, 가리키는 디렉터리 링크를 바꾸면 다음 요청에 반영 |
-| 뷰를 통한 쓰기 | 갱신 실패 시 claude 가 쓴 파일이 링크 대상 폴더 안에 생기고 링크는 유지됨 |
-| `CLAUDE_CONFIG_DIR` | 실행 중 못 바꿈 — soft 는 이것을 바꾸지 않으므로 무관 |
-| `.claude.json` 의 `oauthAccount` | soft 는 건드리지 않음 — claude 화면(/status 등)의 계정 표시는 실행 프로필의 것으로 남고, 실제 요청 토큰만 대상 로그인. 같은 실행 프로필로 resume 하므로 "다른 계정 세션" 동의창은 뜨지 않음 |
-
-- **override 는 그 세션에만**: 어디에도 저장하지 않습니다. 예: profile_a 에서 b 로그인으로 soft → 이 void 를 끝내고 profile_a 를 새로 실행하면 a 로그인.
-- **상단 바**: `[profile_a · 로그인 b]`. S/W 사용량과 자동 전환의 한도 판정은 실제로 쓰는 로그인(b) 기준입니다.
-- **hard 와의 차이**: hard 는 claude 를 내리고 대상 프로필(설정·hooks·MCP·`.claude.json`)로 바꿔 `--resume` — 다른 계정이면 Claude 동의창이 뜹니다. soft 는 프로세스·프로필을 그대로 두고 로그인만 바꿉니다. hard 를 하면 soft override 는 풀립니다(뷰가 새 프로필 자기 로그인으로). 자동 전환은 계속 hard 입니다.
-- **동의**: soft 는 claude 의 resume 동의창을 거치지 않으므로 void 가 같은 내용("이후 요청(대화 기록 포함)은 [b] 계정으로 갑니다")을 한 번 묻고 사람이 Enter 로 답합니다. void 가 대신 누르지 않습니다.
-- **R 재기동**: override 를 유지합니다(`void claude --profile a --login b --resume <id>`). R 은 같은 작업을 새 코드로 이어가는 것이라 사용자가 고른 로그인을 조용히 되돌리면 놀랍고, 저장은 여전히 하지 않으므로(재기동 파일은 한 번 읽고 지움) "새로 실행하면 기본 로그인" 규칙과 충돌하지 않습니다.
-- `--login <프로필>` 은 `--profile` 과 함께일 때만 받으며, 로그인이 없는 프로필이면 무시하고 기본 로그인으로 시작합니다.
-- **soft 불가**: Linux 이외(macOS 는 로그인이 키체인, Windows 는 디렉터리 링크 원자 교체 미검증), 토큰 연결 세션(`CLAUDE_CODE_OAUTH_TOKEN` 이 파일보다 우선), 로그인 없는 대상, 지금 쓰는 로그인.
-- **한계**: (1) 문서화되지 않은 변수라 Claude Code 업데이트로 바뀔 수 있습니다 — 그러면 soft 후에도 요청이 원래 로그인으로 갑니다(사용량 표시로 확인). (2) 두 로그인 파일의 mtime 이 나노초까지 같으면 claude 가 바뀐 것을 모르고 원래 토큰을 계속 씁니다(사실상 없음). (3) override 중 claude 안에서 `/login`·`/logout` 하면 대상(b) 프로필의 로그인이 바뀝니다. (4) claude 가 자체 판단으로 프로필 정보를 다시 받아 `oauthAccount` 를 쓰는 경우는 확인하지 못했습니다(실계정 필요).
 
 ### 세션 id 규칙 (`lib/sessionSwitch.js` `resolveSession`)
 
@@ -123,7 +93,7 @@ with that account. Its organization's admins may be able to read it.` 동의를 
 
 ## 테스트
 
-`node --test test/sessionStore.test.js test/sessionSwitch.test.js` — 세션 id 규칙, 인자 처리, 우선순위/한도/상한, 마이그레이션 병합(충돌·멱등·되돌리기), 로그인 뷰·soft(바인딩 불변·복귀·hard 후 해제). 임시 폴더와 가짜 키만 사용합니다.
+`node --test test/sessionStore.test.js test/sessionSwitch.test.js` — 세션 id 규칙, 인자 처리, 우선순위/한도/상한, 마이그레이션 병합(충돌·멱등·되돌리기). 임시 폴더만 사용합니다.
 
 ## 재기동 (컨트롤 패널 R) — void 자체를 새 코드로 다시 띄우기
 
@@ -134,7 +104,7 @@ R: 재기동 — Enter: 이 프로세스 · a: 모든 void · Esc: 취소
 ```
 
 - **구조**: `bootstrap.js` 가 launcher 를 자식으로 띄우는 감독 루프(`lib/voidReboot.js` `supervise`)를 돕니다. 자식은 프로세스마다 고유한 재기동 파일 경로(`storageDir()/restart/restart-<pid>-<랜덤>.json`, env `VOID_RESTART_FILE`+`VOID_RESTART_PARENT`)를 받고, R 에서 `{tool, profile, sessionId, args, cwd}` 를 쓰고 종료코드 **75** 로 끝납니다. 부모는 파일을 읽고 지운 뒤 같은 터미널에서 새 launcher(새 코드)를 띄웁니다. 그 밖의 종료코드는 그대로 종료. 프로세스 트리마다 파일이 따로라 동시 재기동이 섞이지 않습니다. `bootstrap.js`/`lib/voidReboot.js` 자체는 재기동되지 않으므로 이 둘을 고친 업데이트는 한 번 수동 재시작이 필요합니다. bootstrap 없이 `node launcher.js` 로 직접 띄운 경우 R 은 나타나지 않습니다.
-- **저장되는 명령**: 현재 프로필(hard 전환 뒤면 바뀐 쪽)·soft override 로그인(있으면 `--login`)·세션 id(위 "세션 id 규칙", `/clear` 반영)·처음 받은 추가 인자(옛 `--resume/--session-id/--continue` 제외)·cwd. 첫 메시지 전이라 대화 파일이 없으면 같은 프로필의 새 세션으로 시작합니다. `--browser` 로 붙인 임시 브라우저는 다시 붙이지 않습니다.
+- **저장되는 명령**: 현재 프로필(hard 전환 뒤면 바뀐 쪽)·세션 id(위 "세션 id 규칙", `/clear` 반영)·처음 받은 추가 인자(옛 `--resume/--session-id/--continue` 제외)·cwd. 첫 메시지 전이라 대화 파일이 없으면 같은 프로필의 새 세션으로 시작합니다. `--browser` 로 붙인 임시 브라우저는 다시 붙이지 않습니다.
 - **Enter**: 이 프로세스만. claude 가 응답 중이면 끊지 않고 끝날 때까지 기다리며 하단 바에 "재기동 대기 중" 이 뜹니다(R 을 다시 누르면 취소).
 - **a**: 요청 파일을 쓰면 `void daemon` 이 레지스트리의 재기동 가능 claude void 들에 SIGUSR2 만 보냅니다(명령은 데몬이 저장하지 않음). 각 void 가 자기 힘으로 위 흐름(자기 idle 을 기다렸다 재기동)을 탑니다. codex/agy·프로필 없는 claude 는 건너뛰고 결과 줄에 "건너뜀: …" 으로 나옵니다. 데몬이 6초 안에 답하지 않으면(꺼져 있거나 이 기능 이전의 옛 데몬) `void daemon restart` 안내가 뜹니다.
 - 테스트: `node --test test/voidReboot.test.js`.
