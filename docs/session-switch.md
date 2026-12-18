@@ -1,0 +1,83 @@
+# 실행 중 Claude 계정 전환 (void switch)
+
+`void claude` 가 프로필 A 로 돌아가는 중에 컨트롤 패널(Ctrl+\)에서 프로필 B 를 골라, **같은 대화**를 B 의 로그인으로 이어갑니다.
+한도(5시간 세션)에 닿으면 우선순위 다음 프로필로 자동 전환할 수도 있습니다. claude 전용이며 codex/agy 는 이후 작업입니다.
+
+## 설계: 프로필 = 신원, 대화 = 공유 저장소
+
+Orca 의 프로필 폴더 구성과 같은 방식입니다. 대화 파일을 복사하지 않고, 프로필마다 로그인만 다르게 하고 대화 폴더는 하나를 같이 봅니다.
+
+| 위치 | 담는 것 |
+|---|---|
+| 프로필 폴더 `~/.claude-<이름>` (경로는 옮기지 않음 — Orca·hooks·settings 가 참조) | **신원/설정**: `.credentials.json`, `.claude.json`(oauthAccount·프로젝트 trust·MCP 설정 포함), `settings.json` 등 |
+| 공유 저장소 `~/.config/void-launcher/shared-claude/` (`$XDG_CONFIG_HOME`, 테스트는 `VOID_SHARED_CLAUDE_DIR`) | **대화/이력**: `projects`, `file-history`, `plans`, `todos`, `paste-cache` (있는 것만) |
+
+이 경계는 코드 한 곳, `lib/sessionStore.js` 의 `SHARED_ENTRIES` / `PROFILE_KEEPS` 상수입니다. 프로필의 해당 항목은 공유 저장소를 가리키는
+심볼릭 링크(Windows 는 junction)가 됩니다. `history.jsonl` 등 그 밖의 항목은 프로필에 그대로 둡니다.
+
+## 마이그레이션 (명시적 명령, 자동 아님)
+
+```
+void switch status      # 프로필별 연결 상태 확인
+void switch migrate     # 계획 표시 → y/N → 병합 + 링크
+void switch undo        # 되돌리기
+```
+
+- **claude 를 모두 종료한 뒤** 실행하세요(Linux 에서는 void 로 띄운 실행 중 세션이 있으면 거부합니다).
+- 병합: 모든 프로필의 해당 폴더를 공유 저장소로 합칩니다. 같은 경로에 **내용이 다른** 파일이 있으면 덮어쓰지 않고 `<이름>.conflict-<프로필>` 로 둘 다 남기고
+  `shared-claude/migration.log` 에 경로를 기록합니다(내용은 기록하지 않음). 새 파일은 하드링크(안 되면 복사 + mtime 복원)라 디스크를 거의 쓰지 않습니다.
+- 백업: 원본 폴더는 지우지 않고 프로필 안에서 `projects.void-premigrate-<시각>` 처럼 이름만 바뀝니다. 확인한 뒤 직접 지우세요.
+- 멱등: 이미 연결된 항목은 건너뜁니다. 다른 곳을 가리키는 링크(Orca 공유 프로필 등)는 건드리지 않습니다.
+- 런치 때 자동으로 마이그레이션하지 않습니다.
+
+**되돌리기 (undo)**: `void switch undo` — 링크를 지우고 백업을 제자리로 돌린 뒤, 마이그레이션 이후 공유 저장소에 생긴 대화를 각 프로필에 채워 넣습니다(백업에 없던 파일만).
+공유 저장소와 백업 폴더는 지우지 않습니다. 수동으로 되돌리려면: 프로필의 `projects` 링크를 지우고 `projects.void-premigrate-*` 를 `projects` 로 이름을 바꾸면 됩니다.
+
+## 전환 방식 (컨트롤 패널 S)
+
+S → 방식 선택(단축키 1·2) → 대상 프로필 선택.
+
+- **1: soft — 로그인만 교체**: 지금 프로필 환경(설정·MCP·브라우저 등)은 두고 로그인 id 만 바꿔 resume. *다음 업데이트(실행 프로필→로그인 바인딩)에서 구현합니다. 지금은 메뉴에 흐리게만 표시됩니다.*
+- **2: hard — 프로세스 교체**: 지금 프로필의 claude 를 끝내고 대상 프로필의 `CLAUDE_CONFIG_DIR` 로 같은 cwd, 원래 인자(옛 `--resume/--continue/--session-id` 제외)에 `--resume <세션id>` 를 붙여 같은 PTY 에서 다시 띄웁니다. 상단 바의 프로필 이름과 사용량이 바뀝니다. **이번 PR 이 만든 방식이며 자동 전환도 hard 를 씁니다.**
+
+대상 목록에는 로그인 상태와 S/W 사용량이 보이고, 저장소를 공유하지 않거나 로그인이 없는 프로필은 사유와 함께 선택할 수 없습니다.
+claude 가 응답 중이면 확인을 받고(ESC 로 중단 후) 전환합니다. 대상 프로필 `.claude.json` 에 이 cwd 의 폴더 신뢰가 없으면 현재 프로필의 신뢰 표시(`hasTrustDialogAccepted`) 한 필드만 옮겨 심습니다.
+
+### 세션 id 규칙 (`lib/sessionSwitch.js` `resolveSession`)
+
+새 세션은 void 가 `--session-id <uuid>` 로 시작해 id 를 직접 압니다. `--resume <id>` 면 그 id. 전환 시점에 공유 저장소의
+`projects/<인코딩된 cwd>/*.jsonl` 중 (1) 아는 id 의 파일이 가장 최근이면 그 id, (2) 더 오래됐으면(`/clear` 로 새 id 가 생긴 경우) 가장 최근 파일의 id,
+(3) 아는 id 의 파일이 아직 없으면(첫 메시지 전) 이어갈 내용이 없으니 같은 id 로 새로 시작합니다. 한계: 같은 cwd 에서 다른 claude 가 동시에 쓰고 있으면 (2) 가 그쪽을 고를 수 있습니다.
+
+## 자동 전환 (기본 off)
+
+```
+void switch auto on|off
+void switch priority <프로필...>     # 앞이 먼저
+void switch prompt <문장>|off        # 전환 후 보낼 문장 (기본 "계속 진행해")
+void switch max <N>                  # 시간당 최대 전환 횟수 (기본 3)
+```
+
+트리거: 세션 기록(jsonl)에 시작 이후의 계정 한도 이벤트가 생기거나, 현재 프로필의 캐시된 S/W 사용량이 100% 일 때. 우선순위에서 현재를 뺀 첫 번째로
+로그인돼 있고 저장소를 공유하며 한도가 아닌 프로필로 전환합니다. 시간당 횟수를 넘으면 멈춥니다(루프 방지). 전환 뒤 출력이 잠잠해지고 확인창이 없으면 설정한 문장을 보내며,
+하단 바에 한 줄 알림("한도 도달 → 자동 전환: A → B")이 뜹니다. 설정은 configDb settings 의 `session_switch_*` 키입니다.
+
+## ⚠ 알려진 제약: 다른 계정으로 대화형 resume 시 Claude 의 확인창
+
+실계정 두 개(같은 WELLCONN 조직)로 확인한 결과, `claude -p --resume`(헤드리스)는 다른 계정에서도 조용히 이어지지만 **대화형 claude 는 세션 소유 계정이
+다르면 확인창을 띄웁니다**(기록의 `session-owner`):
+
+```
+This session belongs to another account
+Started as    another account
+Logged in as  <B 계정> (<조직>)
+❯ Exit Claude Code / Change login / Copy to <B 계정> and continue
+```
+
+"Copy … and continue" 를 고르면 한 번 더 `Copy this session to <B 계정>? Continuing this conversation in a new account shares its history, including the files that Claude read,
+with that account. Its organization's admins may be able to read it.` 동의를 묻습니다. 이는 Claude 의 **동의 장치**이므로 void 는 자동으로 누르지 않습니다.
+수동 전환에서는 사람이 래퍼 화면에서 직접 고르면 되고, 자동 전환은 사람이 답할 때까지 기다립니다(그동안 "계속 진행해" 도 보내지 않음). 같은 계정을 쓰는 프로필 사이는 확인창이 없습니다.
+
+## 테스트
+
+`node --test test/sessionStore.test.js test/sessionSwitch.test.js` — 세션 id 규칙, 인자 처리, 우선순위/한도/상한, 마이그레이션 병합(충돌·멱등·되돌리기). 임시 폴더만 사용합니다.
