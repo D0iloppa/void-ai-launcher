@@ -10,12 +10,9 @@ const R = require('../lib/voidReboot');
 const mk = () => fs.mkdtempSync(path.join(os.tmpdir(), 'void-rb-'));
 
 test('parseProfileArg: --profile 은 소비하고 --resume 등은 통과', () => {
-  assert.deepEqual(R.parseProfileArg(['--profile', 'work', '--resume', 'abc', '-x']), { profile: 'work', login: null, rest: ['--resume', 'abc', '-x'], error: false });
-  assert.deepEqual(R.parseProfileArg(['--resume', 'abc', '--profile=work']), { profile: 'work', login: null, rest: ['--resume', 'abc'], error: false });
-  assert.deepEqual(R.parseProfileArg(['a', 'b']), { profile: null, login: null, rest: ['a', 'b'], error: false });
-  assert.deepEqual(R.parseProfileArg(['--profile', 'a', '--login', 'b', '-x']), { profile: 'a', login: 'b', rest: ['-x'], error: false });
-  assert.equal(R.parseProfileArg(['--profile', 'a', '--login=b']).login, 'b');
-  assert.equal(R.parseProfileArg(['--profile', 'a', '--login']).error, true);
+  assert.deepEqual(R.parseProfileArg(['--profile', 'work', '--resume', 'abc', '-x']), { profile: 'work', rest: ['--resume', 'abc', '-x'], error: false });
+  assert.deepEqual(R.parseProfileArg(['--resume', 'abc', '--profile=work']), { profile: 'work', rest: ['--resume', 'abc'], error: false });
+  assert.deepEqual(R.parseProfileArg(['a', 'b']), { profile: null, rest: ['a', 'b'], error: false });
 });
 test('parseProfileArg: 값이 없으면 error', () => {
   assert.equal(R.parseProfileArg(['--profile']).error, true);
@@ -26,8 +23,6 @@ test('parseProfileArg: 값이 없으면 error', () => {
 test('restartArgv: resume 있으면 붙이고 없으면 새 세션', () => {
   assert.deepEqual(R.restartArgv({ tool: 'claude', profile: 'p', sessionId: 'id1', args: ['--model', 'x'] }), ['claude', '--profile', 'p', '--resume', 'id1', '--model', 'x']);
   assert.deepEqual(R.restartArgv({ tool: 'claude', profile: 'p', sessionId: null, args: [] }), ['claude', '--profile', 'p']);
-  // soft override 는 R 에서 유지(--login), 새 실행(override 없음)엔 붙지 않는다
-  assert.deepEqual(R.restartArgv({ tool: 'claude', profile: 'p', login: 'q', sessionId: 'id1', args: [] }), ['claude', '--profile', 'p', '--login', 'q', '--resume', 'id1']);
 });
 
 test('재기동 파일: 쓰기 → 읽기 → 삭제, 깨진 파일은 null', () => {
