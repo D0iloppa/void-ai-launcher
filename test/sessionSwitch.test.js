@@ -40,6 +40,30 @@ test('resolveSession: 다른 cwd 의 세션은 후보가 아니다', () => {
   assert.equal(X.resolveSession({ projectsDir: p, cwd: '/b', knownId: null }).id, null);
 });
 
+test('resolveSession: 같은 폴더에 다른 void 의 대화가 더 최신이어도 pidfile 의 id', () => {
+  const p = mk(), cwd = '/w/x', mine = 'a3f2c3bf-0000-4000-8000-000000000001', other = 'f28b3e9f-0000-4000-8000-000000000002';
+  jl(p, cwd, '01ae4272-0000-4000-8000-000000000000', T('2026-01-01T00:00:00Z')); // 계정 간 복사 전 옛 id(아는 id)
+  jl(p, cwd, mine, T('2026-01-02T00:00:00Z')); jl(p, cwd, other, T('2026-01-03T00:00:00Z'));
+  const r = X.resolveSession({ projectsDir: p, cwd, knownId: '01ae4272-0000-4000-8000-000000000000', pidSession: { sessionId: mine } });
+  assert.deepEqual(r, { id: mine, exists: true, source: 'pidfile' });
+  // pidfile 이 없으면 기존 규칙(가장 최근)
+  assert.equal(X.resolveSession({ projectsDir: p, cwd, knownId: null, pidSession: null }).id, other);
+  // pidfile 의 id 에 jsonl 이 없으면(첫 메시지 전 등) 기존 규칙
+  assert.equal(X.resolveSession({ projectsDir: p, cwd, knownId: mine, pidSession: { sessionId: 'b0000000-0000-4000-8000-000000000003' } }).id, other);
+});
+test('readPidSession/pidTracker: 살아 있을 때 읽은 내용을 파일이 지워진 뒤에도 기억', () => {
+  const dir = mk(); fs.mkdirSync(path.join(dir, 'sessions'));
+  const f = path.join(dir, 'sessions', '4242.json');
+  fs.writeFileSync(f, JSON.stringify({ pid: 4242, sessionId: 's1', status: 'idle' }));
+  assert.equal(X.readPidSession(dir, 4242).sessionId, 's1');
+  assert.equal(X.readPidSession(dir, 4243), null);
+  const t = X.pidTracker(); t.note(4242);
+  assert.equal(t.read(dir).sessionId, 's1');
+  fs.rmSync(f); // claude 정상 종료
+  assert.equal(t.read(dir).sessionId, 's1');
+  t.note(5000); assert.equal(t.read(dir), null); // 새 child 면 초기화
+});
+
 test('인자: 세션 플래그만 제거, 나머지 유지', () => {
   const a = ['--model', 'x', '--resume', '11111111-1111-1111-1111-111111111111', '-c', '--session-id', 'z', '--dangerously-skip-permissions', '--resume=q'];
   assert.deepEqual(X.stripSessionArgs(a), ['--model', 'x', '--dangerously-skip-permissions']);

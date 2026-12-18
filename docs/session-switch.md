@@ -52,7 +52,12 @@ S 를 누르면 패널 줄이 한 줄 선택기가 됩니다(별도 대상 선�
 
 새 세션은 void 가 `--session-id <uuid>` 로 시작해 id 를 직접 압니다. `--resume <id>` 면 그 id. 전환 시점에 공유 저장소의
 `projects/<인코딩된 cwd>/*.jsonl` 중 (1) 아는 id 의 파일이 가장 최근이면 그 id, (2) 더 오래됐으면(`/clear` 로 새 id 가 생긴 경우) 가장 최근 파일의 id,
-(3) 아는 id 의 파일이 아직 없으면(첫 메시지 전) 이어갈 내용이 없으니 같은 id 로 새로 시작합니다. 한계: 같은 cwd 에서 다른 claude 가 동시에 쓰고 있으면 (2) 가 그쪽을 고를 수 있습니다.
+(3) 아는 id 의 파일이 아직 없으면(첫 메시지 전) 이어갈 내용이 없으니 같은 id 로 새로 시작합니다.
+
+이 규칙보다 먼저: Claude Code 가 `$CLAUDE_CONFIG_DIR/sessions/<claude pid>.json` 에 적는 현재 `sessionId` 를 씁니다(그 jsonl 이 있을 때).
+`/clear`·`/resume`·다른 계정 resume 의 복사본(새 id)을 따라가고, 같은 폴더에 모인 다른 void 의 대화와 헷갈리지 않습니다.
+Claude 는 종료 때 이 파일을 지우므로 xtermFrame 이 child 를 내리기 직전에 읽어 둡니다(`pidTracker`). 못 읽으면(Windows 의 cmd.exe 래핑 등) 위 규칙으로 폴백 —
+그때만 같은 cwd 의 다른 claude 가 더 최근이면 (2) 가 그쪽을 고를 수 있습니다.
 
 ## 자동 전환 (기본 off)
 
