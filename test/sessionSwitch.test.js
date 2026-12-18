@@ -104,3 +104,48 @@ test('limitHitSince: 시작 이후 한도 이벤트만(replay 된 옛 이벤트�
   fs.appendFileSync(f, line('2026-01-02T01:00:00Z') + '\n');
   assert.ok(X.limitHitSince(f, since));
 });
+
+test('orderTargets: 이름 오름차순, 현재 프로필만 맨 끝', () => {
+  const rows = ['wellconn', 'alpha', 'user6', 'user5'].map(name => ({ name }));
+  assert.deepEqual(X.orderTargets(rows, 'alpha').map(r => r.name), ['user5', 'user6', 'wellconn', 'alpha']);
+  assert.deepEqual(X.orderTargets(rows, 'user6').map(r => r.name), ['alpha', 'user5', 'wellconn', 'user6']);
+  assert.deepEqual(X.orderTargets(rows, 'none').map(r => r.name), ['alpha', 'user5', 'user6', 'wellconn']); // 현재가 목록에 없으면 정렬만
+});
+test('cycle: 끝에서 → 는 처음, 처음에서 ← 는 끝', () => {
+  assert.equal(X.cycle(2, 1, 3), 0);
+  assert.equal(X.cycle(0, -1, 3), 2);
+  assert.equal(X.cycle(1, 1, 3), 2);
+  assert.equal(X.cycle(1, -1, 3), 0);
+});
+test('createSwitcher.targets: 정렬·현재 맨 끝(전환 불가)·처음 선택은 현재가 아님', () => {
+  const root = mk();
+  const dirs = {};
+  for (const n of ['c', 'a', 'b']) { dirs[n] = path.join(root, n); fs.mkdirSync(dirs[n]); fs.writeFileSync(path.join(dirs[n], '.credentials.json'), JSON.stringify({ claudeAiOauth: { accessToken: 'x' } })); }
+  const shared = path.join(root, 'shared'); fs.mkdirSync(shared);
+  for (const n of Object.keys(dirs)) fs.symlinkSync(shared, path.join(dirs[n], 'projects'), 'dir');
+  const sessions = ['c', 'a', 'b'].map(n => ({ name: n, toolCommand: 'claude', configDir: dirs[n] }));
+  const sw = X.createSwitcher({ tool: {}, baseArgs: [], current: 'a', sessions: () => sessions, usageOf: () => null, config: () => ({}) });
+  const t = sw.targets();
+  assert.deepEqual(t.map(x => x.name), ['b', 'c', 'a']);
+  assert.equal(t[0].current, false); assert.equal(t[0].ok, true);
+  assert.equal(t[2].current, true); assert.equal(t[2].ok, false); // 현재는 전환 대상이 아님
+  assert.deepEqual(sw.candidates().map(x => x.name), ['b', 'c']);
+});
+
+test('pickNotifyChannel: 지정 채널(켜짐) 우선, 아니면 켜진 첫 채널, 없으면 null', () => {
+  const ch = [{ node_key: 'a', enabled: false }, { node_key: 'b', enabled: true }, { node_key: 'c', enabled: true }];
+  assert.equal(X.pickNotifyChannel(ch, 'c'), 'c');
+  assert.equal(X.pickNotifyChannel(ch, 'a'), 'b'); // 꺼진 지정 채널은 건너뜀
+  assert.equal(X.pickNotifyChannel(ch, ''), 'b');
+  assert.equal(X.pickNotifyChannel([], ''), null);
+});
+test('notifyConsentWait: 켜져 있고 채널이 있을 때만 한 건 큐잉, 설정 off/채널 없음/오류는 조용히 false', () => {
+  const sent = [];
+  const vn = { listChannels: () => [{ node_key: 'tg', enabled: true }], notify: (o) => sent.push(o) };
+  assert.equal(X.notifyConsentWait('x', { notify: true, notifyChannel: '' }, vn), true);
+  assert.deepEqual(sent.map(o => o.provider_key), ['tg']);
+  assert.equal(X.notifyConsentWait('x', { notify: false }, vn), false);
+  assert.equal(X.notifyConsentWait('x', { notify: true }, { listChannels: () => [], notify: () => { throw new Error('no'); } }), false);
+  assert.equal(X.notifyConsentWait('x', { notify: true }, { listChannels: () => { throw new Error('boom'); } }), false);
+  assert.equal(sent.length, 1);
+});

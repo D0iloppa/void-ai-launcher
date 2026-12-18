@@ -35,13 +35,18 @@ void switch undo        # 되돌리기
 
 ## 전환 방식 (컨트롤 패널 S)
 
-S → 방식 선택(단축키 1·2) → 대상 프로필 선택.
+S 를 누르면 패널 줄이 한 줄 선택기가 됩니다(별도 대상 선택 단계 없음):
 
-- **1: soft — 로그인만 교체**: 지금 프로필 환경(설정·MCP·브라우저 등)은 두고 로그인 id 만 바꿔 resume. *다음 업데이트(실행 프로필→로그인 바인딩)에서 구현합니다. 지금은 메뉴에 흐리게만 표시됩니다.*
-- **2: hard — 프로세스 교체**: 지금 프로필의 claude 를 끝내고 대상 프로필의 `CLAUDE_CONFIG_DIR` 로 같은 cwd, 원래 인자(옛 `--resume/--continue/--session-id` 제외)에 `--resume <세션id>` 를 붙여 같은 PTY 에서 다시 띄웁니다. 상단 바의 프로필 이름과 사용량이 바뀝니다. **이번 PR 이 만든 방식이며 자동 전환도 hard 를 씁니다.**
+```
+1: soft  2: hard  ◀ CLAUDE CODE [프로필] ▶   ←/→: 대상
+```
 
-대상 목록에는 로그인 상태와 S/W 사용량이 보이고, 저장소를 공유하지 않거나 로그인이 없는 프로필은 사유와 함께 선택할 수 없습니다.
-claude 가 응답 중이면 확인을 받고(ESC 로 중단 후) 전환합니다. 대상 프로필 `.claude.json` 에 이 cwd 의 폴더 신뢰가 없으면 현재 프로필의 신뢰 표시(`hasTrustDialogAccepted`) 한 필드만 옮겨 심습니다.
+- **←/→**: 대상 변경. 목록은 같은 도구(claude)의 프로필을 이름 오름차순으로 정렬한 뒤 **현재 프로필만 맨 끝**으로 옮긴 것이고, 처음 선택은 첫 항목(현재가 아닌 프로필)입니다. 끝에서 →는 처음으로, 처음에서 ←는 끝으로 순환합니다. 현재 프로필은 흐리게 보이며 그 위에서 2 를 누르면 전환하지 않고 "현재 세션" 알림만 뜹니다. 다른 프로필이 없으면 "전환할 프로필 없음"입니다.
+- 선택기가 열려 있는 동안 상단 바의 S/W 사용량 자리는 **선택된 대상**의 사용량(기존 usageMeter 캐시)을 보여 주고, 모르면 "S/W 확인 불가"입니다. 패널을 닫거나 전환이 끝나면 현재 프로필 표시로 돌아갑니다.
+- **1: soft — 로그인만 교체**: 지금 프로필 환경(설정·MCP·브라우저 등)은 두고 로그인 id 만 바꿔 resume. *다음 업데이트(실행 프로필→로그인 바인딩)에서 구현합니다. 지금은 흐리게 표시되고 누르면 "다음 업데이트" 알림만 뜹니다.*
+- **2: hard — 프로세스 교체**: 확인 없이 선택된 대상으로 바로 전환합니다(claude 가 응답 중일 때만 한 번 확인하고 ESC 로 중단 후 전환). 지금 프로필의 claude 를 끝내고 대상 프로필의 `CLAUDE_CONFIG_DIR` 로 같은 cwd, 원래 인자(옛 `--resume/--continue/--session-id` 제외)에 `--resume <세션id>` 를 붙여 같은 PTY 에서 다시 띄웁니다. 상단 바의 프로필 이름과 사용량이 바뀝니다. **자동 전환도 hard 를 씁니다.**
+
+저장소를 공유하지 않거나 로그인이 없는 프로필은 사유와 함께 선택할 수 없습니다. 대상 프로필 `.claude.json` 에 이 cwd 의 폴더 신뢰가 없으면 현재 프로필의 신뢰 표시(`hasTrustDialogAccepted`) 한 필드만 옮겨 심습니다.
 
 ### 세션 id 규칙 (`lib/sessionSwitch.js` `resolveSession`)
 
@@ -56,6 +61,7 @@ void switch auto on|off
 void switch priority <프로필...>     # 앞이 먼저
 void switch prompt <문장>|off        # 전환 후 보낼 문장 (기본 "계속 진행해")
 void switch max <N>                  # 시간당 최대 전환 횟수 (기본 3)
+void switch notify on|off|<채널>     # 동의창 대기 알림 (기본 on)
 ```
 
 트리거: 세션 기록(jsonl)에 시작 이후의 계정 한도 이벤트가 생기거나, 현재 프로필의 캐시된 S/W 사용량이 100% 일 때. 우선순위에서 현재를 뺀 첫 번째로
@@ -77,6 +83,8 @@ Logged in as  <B 계정> (<조직>)
 "Copy … and continue" 를 고르면 한 번 더 `Copy this session to <B 계정>? Continuing this conversation in a new account shares its history, including the files that Claude read,
 with that account. Its organization's admins may be able to read it.` 동의를 묻습니다. 이는 Claude 의 **동의 장치**이므로 void 는 자동으로 누르지 않습니다.
 수동 전환에서는 사람이 래퍼 화면에서 직접 고르면 되고, 자동 전환은 사람이 답할 때까지 기다립니다(그동안 "계속 진행해" 도 보내지 않음). 같은 계정을 쓰는 프로필 사이는 확인창이 없습니다.
+
+**동의 대기 알림**: 자동 전환이 이 확인창 앞에서 멈추면 void-notify 로 한 번만 알립니다(예: "자동 전환 A → B: Claude 동의 대기 중 (작업 폴더, 호스트)"). 같은 대기에는 반복 발송하지 않고, 알림 채널이 없거나 실패하면 조용히 건너뛰며 하단 바 알림만 남습니다. 큐에 넣을 뿐이라 실제 발송은 `void daemon start` 가 돌고 있어야 합니다. 설정: `session_switch_notify`(기본 true), `session_switch_notify_channel`(비우면 켜진 첫 채널).
 
 ## 테스트
 

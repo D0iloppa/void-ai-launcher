@@ -69,7 +69,7 @@ void import <zip>          # export 한 zip 을 이 PC 프로필에 반영 (--ye
 void sync export|import    # 다른 PC 로 로그인 파일을 일회용 코드로 한 번만 전달 (void sync --help)
 void export [프로필...]    # 프로필별 Claude 로그인 파일(.credentials.json)을 0600 zip 하나로 (--out <경로>, --with-default, 도움말: void export --help)
 void orca status|pull|push  # 같은 PC 의 Orca Claude 계정과 로그인 파일 하나를 공유 (void orca --help)
-void switch status|migrate|undo|auto|priority|prompt|max  # 실행 중 claude 계정 전환(공유 대화 저장소, 컨트롤 패널 S) — docs/session-switch.md
+void switch status|migrate|undo|auto|priority|prompt|notify|max  # 실행 중 claude 계정 전환(공유 대화 저장소, 컨트롤 패널 S) — docs/session-switch.md
 void update                # git 기반 자체 업데이트(뒤처져 있으면 즉시 pull --ff-only)
 ```
 
