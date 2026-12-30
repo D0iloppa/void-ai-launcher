@@ -114,6 +114,32 @@ void-persistent)와 **설정 및 이력**(History, VOID 설정, 토큰/세션 �
 - **사용량 미터링** — Claude/Codex의 세션·주간 사용량을 OAuth/백엔드 API → RPC → PTY 스크레이핑
   순으로 폴백하며 조회하고, 백그라운드에서 캐시를 미리 데워 둡니다.
 
+## ai-login — Claude 구독 로그인 갱신
+
+`ai-login <계정> [--only omniroute|orca]` (계정 = 이메일 또는 @ 앞부분). Linux/WSL 전용. 자세한 도움말은 `ai-login --help`.
+
+1. 그 계정의 void 브라우저 프로필을 원격 보기로 켭니다(마스터 패스프레이즈는 직접 입력, 저장하지 않음).
+2. 안내되는 `ssh -N -L …` 터널을 메인 PC 에서 열고 링크를 엽니다.
+3. 창에 OmniRoute → Orca 순서로 승인 화면이 뜹니다. 이메일을 확인하고 「승인」을 직접 누릅니다. 코드를 붙여 넣을 일은 없고, 원격 디버깅(CDP)은 켜지 않습니다.
+4. 로그인된 이메일·조직이 기대와 다르면 저장하지 않습니다. 끝나면 상태와 종료일을 보여 주고, 이 명령이 켠 프로필만 끄고 재암호화합니다.
+
+처음 한 번:
+
+- 설정 파일 `~/.config/void-launcher/ai-login.json`
+  ```json
+  {
+    "accounts": { "someone@example.com": "브라우저프로필이름" },
+    "omniroute": {
+      "url": "http://127.0.0.1:20128",
+      "tokenFile": "~/.config/void-launcher/omniroute-token",
+      "loginsFile": "/경로/omniroute-logins.json"
+    }
+  }
+  ```
+- OmniRoute 대시보드 → Settings → Access Tokens → scope **admin** 토큰 생성 후 `(umask 077; cat > ~/.config/void-launcher/omniroute-token)` 로 붙여 넣고 Enter, Ctrl-D.
+- 브라우저 프로필에 그 계정의 claude.ai 로그인이 있어야 「승인」만 누르면 됩니다(없으면 창에서 한 번 로그인).
+- Orca 에는 그 계정이 이미 등록돼 있어야 합니다(새로 추가하지 않고 기존 계정의 로그인만 갱신).
+
 ## Configuration
 
 도구 목록·테마·설정·API 토큰은 SQLite 기반 저장소(`~/.config/void-launcher/config.djinn.db`,

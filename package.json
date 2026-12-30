@@ -7,7 +7,8 @@
     "node": ">=18"
   },
   "bin": {
-    "void": "./bootstrap.js"
+    "void": "./bootstrap.js",
+    "ai-login": "./lib/aiLogin.js"
   },
   "files": [
     "launcher.js",

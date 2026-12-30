@@ -1,0 +1,18 @@
+#!/usr/bin/env node
+// 테스트용 가짜 claude (ai-login). STUB_MODE: ok|cancel|hang, STUB_EMAIL/STUB_ORG: 실제로 로그인되는 계정. 토큰은 전부 가짜.
+const fs = require('fs'), path = require('path'), cp = require('child_process');
+const dir = process.env.CLAUDE_CONFIG_DIR, a = process.argv.slice(2);
+const idFile = path.join(dir, '.claude.json');
+if (a[1] === 'status') {
+  let acc; try { acc = JSON.parse(fs.readFileSync(idFile, 'utf8')).oauthAccount; } catch {}
+  console.log(JSON.stringify(acc ? { loggedIn: true, email: acc.emailAddress, orgId: acc.organizationUuid } : { loggedIn: false }));
+} else {
+  cp.spawnSync(process.env.BROWSER, ['https://auth.example/oauth?state=SECRET']);
+  const mode = process.env.STUB_MODE || 'ok';
+  if (mode === 'hang') setTimeout(() => {}, 60000);
+  else if (mode === 'cancel') process.exit(1);
+  else {
+    fs.writeFileSync(path.join(dir, '.credentials.json'), JSON.stringify({ claudeAiOauth: { accessToken: 'SECRET-new-access', refreshToken: 'SECRET-new-refresh', refreshTokenExpiresAt: Date.UTC(2027, 0, 27, 12) } }), { mode: 0o600 });
+    fs.writeFileSync(idFile, JSON.stringify({ oauthAccount: { emailAddress: process.env.STUB_EMAIL || a[a.indexOf('--email') + 1], organizationUuid: process.env.STUB_ORG || 'org1' } }));
+  }
+}
